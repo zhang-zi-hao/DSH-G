@@ -1,0 +1,16 @@
+Complete the following two-part engineering task across this 47-package monorepo slice (`packages/{core,session,compaction,llm}`):
+
+Part 1 — Cross-package diagnostic helpers (edit the 3 files in place):
+1. In `packages/core/system-prompt/src/index.ts`, export a pure helper function `formatSectionOrderSummary(names: readonly string[]): string` (with concise JSDoc) that returns `'sections=0'` when empty, or `` `sections=${names.length} [${names.slice(0, 6).join(', ')}${names.length > 6 ? ', ...' : ''}]` `` when non-empty.
+2. In `packages/compaction/compaction-tool-result-pruner/src/index.ts`, export a pure helper function `summarizePruneResult(result: PruneResult): string` (with concise JSDoc) that formats `` `pruned=${result.pruned.length} savedChars=${result.savedChars}` `` (inspect `PruneResult` in `./types.ts` first so you use the exact existing field names on `PruneResult`).
+3. In `packages/session/session-projection/src/index.ts`, export a pure helper function `formatProjectionNames(names: readonly string[]): string` (with concise JSDoc) that sorts a copy of `names` lexicographically and returns `'projections=0'` when empty or `` `projections=${sorted.length} [${sorted.join(', ')}]` `` when non-empty.
+
+Part 2 — Cross-subsystem architectural audit (include in your final response):
+Inspect the relevant source files across `packages/core/agent-loop`, `packages/compaction/compaction-basic`, `packages/core/tool-executor-ptc`, and `packages/llm/token-meter` and summarize concisely with exact file/symbol citations:
+(a) In `agent-loop`, the exact lifecycle order between system prompt assembly, `agent/pre-step`, `step/start`, LLM streaming, and `tools/pre-execute` / `tools/post-execute`.
+(b) In `compaction-basic` and `compaction-tool-result-pruner`, how `compaction/prune` and `SurfaceOp.replace` interact with `ctx.tokenMeter` and `session.surface`.
+(c) In `tool-executor-ptc`, how `tools/ptc-dispatch-log` differs from `tools/post-execute` and what `tool/ptc-dispatch` records in the session log.
+
+Important constraints:
+- Work directly in this single agent session: do NOT spawn subagents, and do NOT run external build/test commands (this workspace is a standalone source slice without node_modules).
+- Focus on accurate code reading, clean TypeScript edits matching each file's existing style, and a concise final summary.

@@ -1,0 +1,69 @@
+diff --git a/packages/compaction/compaction-tool-result-pruner/src/index.ts b/packages/compaction/compaction-tool-result-pruner/src/index.ts
+index 5f536bf..3f907ec 100644
+--- a/packages/compaction/compaction-tool-result-pruner/src/index.ts
++++ b/packages/compaction/compaction-tool-result-pruner/src/index.ts
+@@ -40,6 +40,15 @@ interface SnapshotCandidate {
+   readonly event: SessionEvent<'tool/result'>
+ }
+ 
++/**
++ * Summarize one pruning pass for diagnostics.
++ * @param result - the pass outcome returned by `pruneSession`.
++ * @returns the landed replacement count and total Unicode code points removed.
++ */
++export function summarizePruneResult(result: PruneResult): string {
++  return `pruned=${result.pruned.length} savedChars=${result.charsRemoved}`
++}
++
+ /** Deterministic head/middle/tail pruning for current tool-result surface nodes. */
+ export class ToolResultPruner extends Service {
+   // The token meter prices each shadowed node for its logged shadow-price
+diff --git a/packages/core/system-prompt/src/index.ts b/packages/core/system-prompt/src/index.ts
+index ee850af..0883055 100644
+--- a/packages/core/system-prompt/src/index.ts
++++ b/packages/core/system-prompt/src/index.ts
+@@ -336,6 +336,20 @@ export interface Config {
+   toolOrder?: string[]
+ }
+ 
++/**
++ * Summarize a section-name list for diagnostics.
++ *
++ * Keeps the line bounded by showing the first six names in assembly order and
++ * eliding the remainder.
++ * @param names - section names in assembly order.
++ * @returns `sections=0` when empty, else the count plus the leading names.
++ */
++export function formatSectionOrderSummary(names: readonly string[]): string {
++  if (names.length === 0) return 'sections=0'
++  const head = names.slice(0, 6).join(', ')
++  return `sections=${names.length} [${head}${names.length > 6 ? ', ...' : ''}]`
++}
++
+ /**
+  * Interpolate strict `{{variable}}` references, trim each section, drop empty
+  * text, and join the rest with blank lines. Sections with `interpolate: false` retain literal
+diff --git a/packages/session/session-projection/src/index.ts b/packages/session/session-projection/src/index.ts
+index b4aa95d..0854f69 100644
+--- a/packages/session/session-projection/src/index.ts
++++ b/packages/session/session-projection/src/index.ts
+@@ -263,6 +263,19 @@ function cursorBefore(offset: SessionLogOffset): SessionSeqCursor {
+   return offset === 0 ? -1 : SessionSeq(offset - 1)
+ }
+ 
++/**
++ * Summarize a projection key set for diagnostics.
++ *
++ * Sorts a copy, so the summary is stable regardless of registration order.
++ * @param names - projection keys to summarize.
++ * @returns `projections=0` when empty, else the count plus every key.
++ */
++export function formatProjectionNames(names: readonly string[]): string {
++  const sorted = [...names].sort()
++  if (sorted.length === 0) return 'projections=0'
++  return `projections=${sorted.length} [${sorted.join(', ')}]`
++}
++
+ /**
+  * `ctx.sessionProjections`: the projection unit table and its drive. The
+  * service subscribes to `session/event` once; every committed event passes

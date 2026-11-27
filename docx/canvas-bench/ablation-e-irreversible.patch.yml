@@ -1,0 +1,7 @@
+# Ablation Variant E: Aggressive eviction / tight budget (2000 tok) to measure eviction vs KV-cache trade-off.
+- id: canvas-context
+  name: '@deepseek-ai/dsh-canvas-context'
+  config:
+    budgetTokens: 2000
+    evictHighWatermark: 0.9
+    evictLowWatermark: 0.7

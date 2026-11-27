@@ -1,0 +1,4 @@
+# Ablation Variant A: Pure native baseline (no canvas, auto-compaction disabled).
+- id: compaction-basic
+  name: '@deepseek-ai/dsh-compaction-basic'
+  disabled: true

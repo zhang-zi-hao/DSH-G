@@ -1,0 +1,9 @@
+- insert:
+    - id: canvas-indexer
+      name: '@deepseek-ai/dsh-canvas-indexer'
+    - id: canvas-context
+      name: '@deepseek-ai/dsh-canvas-context'
+    - id: tool-canvas
+      name: '@deepseek-ai/dsh-tool-canvas'
+    - id: client-ui-canvas
+      name: '@deepseek-ai/dsh-client-ui-canvas'

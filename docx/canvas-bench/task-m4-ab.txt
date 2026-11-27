@@ -1,0 +1,14 @@
+Complete the following two-part engineering task in this repository (`src/`):
+
+Part 1 — Cross-file implementation (edit the files in place):
+1. In `src/sqlite-store.ts`, add a method `getStaleNodeIds(): CanvasNodeId[]` to `SqliteCanvasStore` that queries the `nodes` table for all `id` values where `stale = 1` ordered by `id ASC` and returns them as `CanvasNodeId[]` (with concise JSDoc).
+2. In `src/render.ts`, export a helper function `formatStaleSummary(staleIds: readonly CanvasNodeId[]): string` (with concise JSDoc) that returns `'stale=0'` when `staleIds` is empty, and otherwise returns `` `stale=${staleIds.length} [${staleIds.slice(0, 5).join(', ')}${staleIds.length > 5 ? ', ...' : ''}]` ``.
+3. In `src/index.ts`, import `formatStaleSummary` from `./render.ts` and add a method `async getStaleSummary(workspaceRoot: string, signal?: AbortSignal): Promise<string>` on `CanvasIndexerService` that ensures the workspace is indexed (`await this.ensureWorkspace(workspaceRoot, signal)`) and returns `formatStaleSummary(ws.store.getStaleNodeIds())`.
+
+Part 2 — Cross-file technical audit (include in your final response):
+Inspect `src/graph-builder.ts`, `src/scanner.ts`, `src/facts.ts`, and all three language backends (`src/backends/typescript.ts`, `src/backends/python.ts`, `src/backends/c-family.ts`) and summarize concisely:
+(a) How `buildCanvasGraph` preserves `blk:*` ID stability across incremental updates and propagates `subtreeHash` / `stale` flags.
+(b) The exact supported source file extensions and package manifest filenames in `src/scanner.ts`.
+(c) One concrete difference in how `typescript.ts`, `python.ts`, and `c-family.ts` extract call sites or control-flow outlines.
+
+Do not run external build/test commands (this workspace is a standalone source slice without node_modules); focus on accurate code reading, clean edits, and a concise final summary.

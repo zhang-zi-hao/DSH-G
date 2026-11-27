@@ -1,0 +1,9 @@
+# Same as magpie.patch.yml but selects deepseek-v4.1-flash-sg as default model.
+# Apply both: --patch magpie.patch.yml --patch magpie-dsflash.patch.yml
+# (second patch overrides agent-default-model from the first)
+
+- id: agent-default-model
+  name: '@deepseek-ai/dsh-agent-default-model'
+  config:
+    provider: 'workbuddy-ai'
+    model: 'workbuddy-ai/deepseek-v4.1-flash-sg'

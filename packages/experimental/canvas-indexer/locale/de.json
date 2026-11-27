@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Code-Canvas-Indexer",
+    "description": "Indiziert Arbeitsbereich-Quellcode in einen mehrstufigen SQLite-Graphen für strukturierte Navigation."
+  }
+}

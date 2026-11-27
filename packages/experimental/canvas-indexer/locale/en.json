@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Code canvas indexer",
+    "description": "Indexes workspace source code into a multi-resolution SQLite graph for structured navigation."
+  }
+}

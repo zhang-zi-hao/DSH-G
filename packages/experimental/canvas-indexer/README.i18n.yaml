@@ -1,0 +1,43 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/experimental/canvas-indexer/README.md
+/:
+  en: 0ef987d4b7a015cc
+  zh: 8860961847ca1eb4
+/deepseek-ai-dsh-canvas-indexer:
+  en: 5456a721e3ef0bac
+  zh: f8e1c3bb5ffa357a
+/deepseek-ai-dsh-canvas-indexer/summary:
+  en: a9ff4156138e3e82
+  zh: a65204fb751cb164
+/deepseek-ai-dsh-canvas-indexer/table-of-contents:
+  en: d152484eb41ac6b4
+  zh: 2f8a621b991260a1
+/deepseek-ai-dsh-canvas-indexer/use-this-package:
+  en: 38d764bb9d393452
+  zh: 681b23a51d51b55e
+/deepseek-ai-dsh-canvas-indexer/use-this-package/configuration:
+  en: 28d0f45b66b049ea
+  zh: cbd4141587ecc419
+/deepseek-ai-dsh-canvas-indexer/use-this-package/extending-language-backends-and-lsp-enrichment:
+  en: 65b0bd5024758cca
+  zh: 04a0c1ea7c11d8f2
+/deepseek-ai-dsh-canvas-indexer/understand-the-implementation:
+  en: 964de12e5f8bf3a4
+  zh: 5967aae1c22a1c5e
+/deepseek-ai-dsh-canvas-indexer/further-exploration:
+  en: edd900bd90aef8fd
+  zh: 0822da51e2c52a20
+/deepseek-ai-dsh-canvas-indexer/model-experience:
+  en: 5dcc04d255855436
+  zh: c38d51f24b2c62d0
+/deepseek-ai-dsh-canvas-indexer/model-experience/kv-cache-effect:
+  en: 9c0519ffb88ad9b3
+  zh: 49fdf3489e8f149b
+/deepseek-ai-dsh-canvas-indexer/known-limitations-and-deferred-work:
+  en: 9f77cbe9fee15db0
+  zh: 4109020a09a2171e
+/deepseek-ai-dsh-canvas-indexer/known-limitations-and-deferred-work/dev-note:
+  en: e67f633dc6fe7773
+  zh: 3bb0c20c93f16f98

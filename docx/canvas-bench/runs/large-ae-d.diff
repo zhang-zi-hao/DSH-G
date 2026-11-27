@@ -1,0 +1,68 @@
+diff --git a/packages/compaction/compaction-tool-result-pruner/src/index.ts b/packages/compaction/compaction-tool-result-pruner/src/index.ts
+index 5f536bf..a85d5f8 100644
+--- a/packages/compaction/compaction-tool-result-pruner/src/index.ts
++++ b/packages/compaction/compaction-tool-result-pruner/src/index.ts
+@@ -29,6 +29,15 @@ export type {
+   ToolResultPruneConfig,
+ } from './types.ts'
+ 
++/**
++ * Summarize one pruning pass for diagnostics.
++ * @param result - outcome of one stable-surface pruning pass.
++ * @returns the replacement count and total Unicode code points removed.
++ */
++export function summarizePruneResult(result: PruneResult): string {
++  return `pruned=${result.pruned.length} charsRemoved=${result.charsRemoved}`
++}
++
+ declare module '@deepseek-ai/cordis' {
+   interface Context {
+     toolResultPruner: ToolResultPruner
+diff --git a/packages/core/system-prompt/src/index.ts b/packages/core/system-prompt/src/index.ts
+index ee850af..ae065aa 100644
+--- a/packages/core/system-prompt/src/index.ts
++++ b/packages/core/system-prompt/src/index.ts
+@@ -395,6 +395,19 @@ export function renderContextSections(assembly: PromptAssembly): ContextSnapshot
+     .filter(section => section.text.length > 0)
+ }
+ 
++/**
++ * Summarize a section order for diagnostics.
++ *
++ * Names past the first six are elided so a long order stays on one line.
++ * @param names - section names in assembly order.
++ * @returns `sections=0` when empty, otherwise the count and a name preview.
++ */
++export function formatSectionOrderSummary(names: readonly string[]): string {
++  if (names.length === 0) return 'sections=0'
++  const preview = names.slice(0, 6).join(', ')
++  return `sections=${names.length} [${preview}${names.length > 6 ? ', ...' : ''}]`
++}
++
+ /** Interpolate one section or context and attribute diagnostics to its owning input. */
+ function interpolate(
+   input: AssembledSection | AssembledContext,
+diff --git a/packages/session/session-projection/src/index.ts b/packages/session/session-projection/src/index.ts
+index b4aa95d..1b8662b 100644
+--- a/packages/session/session-projection/src/index.ts
++++ b/packages/session/session-projection/src/index.ts
+@@ -263,6 +263,19 @@ function cursorBefore(offset: SessionLogOffset): SessionSeqCursor {
+   return offset === 0 ? -1 : SessionSeq(offset - 1)
+ }
+ 
++/**
++ * Summarize the registered projection keys for diagnostics.
++ *
++ * The names are sorted so the summary is stable regardless of registration order.
++ * @param names - projection keys to list.
++ * @returns `projections=0` when empty, otherwise the count and sorted names.
++ */
++export function formatProjectionNames(names: readonly string[]): string {
++  const sorted = [...names].sort()
++  if (sorted.length === 0) return 'projections=0'
++  return `projections=${sorted.length} [${sorted.join(', ')}]`
++}
++
+ /**
+  * `ctx.sessionProjections`: the projection unit table and its drive. The
+  * service subscribes to `session/event` once; every committed event passes

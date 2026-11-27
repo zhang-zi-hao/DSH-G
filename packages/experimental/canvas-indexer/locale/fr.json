@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Indexeur de canevas de code",
+    "description": "Indexe le code source de l'espace de travail dans un graphe SQLite multirésolution pour une navigation structurée."
+  }
+}

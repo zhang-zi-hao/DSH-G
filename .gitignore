@@ -32,11 +32,12 @@ mise.toml
 dist-exe/
 /dist/
 apps/desktop/.desktop-build/
+apps/desktop/.desktop-dev/
 python/sdk-runtime/src/deepseek_harness_runtime/runtime/
-python/**/__pycache__/
+__pycache__/
 python/**/.pytest_cache/
-packages/**/__pycache__/
 apps/web/dist/
+apps/cli/docs/
 .artifacts/
 .dsh-build/
 .dsh-report/
@@ -51,3 +52,10 @@ native/system/test/bin/
 
 # Generated company-signed CUA release record.
 /packages/experimental/cua-macos/cua-helper.json
+
+# Raw canvas benchmark logs and temporary task files.
+docx/canvas-bench/*.ndjson
+docx/canvas-bench/*.err
+docx/canvas-bench/runs/*.ndjson
+docx/canvas-bench/runs/*.err
+docx/canvas-bench/runs/*.task.txt

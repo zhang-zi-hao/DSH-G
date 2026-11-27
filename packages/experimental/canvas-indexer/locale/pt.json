@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Indexador de tela de código",
+    "description": "Indexa o código-fonte do espaço de trabalho em um grafo SQLite multirresolução para navegação estruturada."
+  }
+}

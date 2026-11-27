@@ -1,0 +1,52 @@
+# Benchmark-only overlay: routes all LLM traffic through the local magpie proxy
+# at http://127.0.0.1:3425/v1 using the openai-completions wire protocol.
+# Apply with: --patch D:\pythonproject\2\docx\canvas-bench\magpie.patch.yml
+# and set the desired model with the agent-default-model override below.
+# API key is read from the OPENAI_API_KEY environment variable.
+#
+# Models available on the proxy (from /v1/models):
+#   workbuddy-ai/hy4flash-free          (free, context 960k, reasoning)
+#   workbuddy-ai/deepseek-v4.1-flash-sg (context 1M, reasoning)
+#
+# This file does NOT modify ~/.dsh profiles.
+
+- id: llm-pi-ai
+  name: '@deepseek-ai/dsh-llm-pi-ai'
+  config:
+    providers:
+      workbuddy-ai:
+        baseURL: 'http://127.0.0.1:3425/v1'
+        api: 'openai-completions'
+        apiKeyEnv: 'OPENAI_API_KEY'
+        displayName: 'WorkBuddy AI (magpie)'
+        defaultContextWindow: 1000000
+        defaultMaxTokens: 128000
+        models:
+          - id: 'workbuddy-ai/hy4flash-free'
+            name: 'Hy4 flash (FREE)'
+            contextWindow: 960000
+            maxTokens: 128000
+            input: ['text']
+          - id: 'workbuddy-ai/deepseek-v4.1-flash-sg'
+            name: 'DeepSeek-V4.1-Flash-SG'
+            contextWindow: 1000000
+            maxTokens: 128000
+            input: ['text']
+
+# Disable the DeepSeek-official API-key route and account route so the magpie
+# provider is the only active one and there is no accidental fallback.
+- id: llm-deepseek
+  name: '@deepseek-ai/dsh-llm-deepseek-api-key'
+  disabled: true
+
+- id: llm-deepseek-account
+  name: '@deepseek-ai/dsh-llm-deepseek-account'
+  disabled: true
+
+# MODEL SELECTION — override this per run with a second --patch or inline:
+# For hy4flash-free:
+- id: agent-default-model
+  name: '@deepseek-ai/dsh-agent-default-model'
+  config:
+    provider: 'workbuddy-ai'
+    model: 'workbuddy-ai/hy4flash-free'

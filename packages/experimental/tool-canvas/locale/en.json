@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Code canvas tools",
+    "description": "Model tools for searching, unfolding, and tracing code across a multi-resolution repository graph."
+  }
+}

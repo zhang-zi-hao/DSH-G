@@ -1,0 +1,312 @@
+[
+  {
+    "file": "large-d-batch-d.ndjson",
+    "sessionId": "session-c5fb52e7-d996-472e-8bff-8a9562001dee",
+    "cwd": "D:\\tmp\\bench-dsh-large",
+    "completed": true,
+    "reason": "completed",
+    "steps": [
+      {
+        "turn": 1,
+        "step": 1,
+        "inputTokens": 184,
+        "outputTokens": 58,
+        "totalTokens": 12530
+      },
+      {
+        "turn": 1,
+        "step": 2,
+        "inputTokens": 770,
+        "outputTokens": 351,
+        "totalTokens": 13537
+      },
+      {
+        "turn": 1,
+        "step": 3,
+        "inputTokens": 2724,
+        "outputTokens": 422,
+        "totalTokens": 16586
+      },
+      {
+        "turn": 1,
+        "step": 4,
+        "inputTokens": 1494,
+        "outputTokens": 847,
+        "totalTokens": 18853
+      },
+      {
+        "turn": 1,
+        "step": 5,
+        "inputTokens": 2076,
+        "outputTokens": 251,
+        "totalTokens": 21143
+      },
+      {
+        "turn": 1,
+        "step": 6,
+        "inputTokens": 2489,
+        "outputTokens": 271,
+        "totalTokens": 23880
+      },
+      {
+        "turn": 1,
+        "step": 7,
+        "inputTokens": 1185,
+        "outputTokens": 243,
+        "totalTokens": 25236
+      },
+      {
+        "turn": 1,
+        "step": 8,
+        "inputTokens": 1569,
+        "outputTokens": 157,
+        "totalTokens": 26942
+      },
+      {
+        "turn": 1,
+        "step": 9,
+        "inputTokens": 205,
+        "outputTokens": 1738,
+        "totalTokens": 28695
+      },
+      {
+        "turn": 1,
+        "step": 10,
+        "inputTokens": 289,
+        "outputTokens": 361,
+        "totalTokens": 29322
+      },
+      {
+        "turn": 1,
+        "step": 11,
+        "inputTokens": 177,
+        "outputTokens": 282,
+        "totalTokens": 29643
+      },
+      {
+        "turn": 1,
+        "step": 12,
+        "inputTokens": 1179,
+        "outputTokens": 811,
+        "totalTokens": 31558
+      },
+      {
+        "turn": 1,
+        "step": 13,
+        "inputTokens": 14139,
+        "outputTokens": 205,
+        "totalTokens": 30856
+      },
+      {
+        "turn": 1,
+        "step": 14,
+        "inputTokens": 711,
+        "outputTokens": 90,
+        "totalTokens": 31649
+      },
+      {
+        "turn": 1,
+        "step": 15,
+        "inputTokens": 1034,
+        "outputTokens": 125,
+        "totalTokens": 32647
+      },
+      {
+        "turn": 1,
+        "step": 16,
+        "inputTokens": 2527,
+        "outputTokens": 145,
+        "totalTokens": 35184
+      },
+      {
+        "turn": 1,
+        "step": 17,
+        "inputTokens": 1582,
+        "outputTokens": 261,
+        "totalTokens": 36915
+      },
+      {
+        "turn": 1,
+        "step": 18,
+        "inputTokens": 1307,
+        "outputTokens": 300,
+        "totalTokens": 38471
+      },
+      {
+        "turn": 1,
+        "step": 19,
+        "inputTokens": 1870,
+        "outputTokens": 195,
+        "totalTokens": 40465
+      },
+      {
+        "turn": 1,
+        "step": 20,
+        "inputTokens": 1877,
+        "outputTokens": 266,
+        "totalTokens": 42591
+      },
+      {
+        "turn": 1,
+        "step": 21,
+        "inputTokens": 1762,
+        "outputTokens": 251,
+        "totalTokens": 44509
+      },
+      {
+        "turn": 1,
+        "step": 22,
+        "inputTokens": 25205,
+        "outputTokens": 225,
+        "totalTokens": 42070
+      },
+      {
+        "turn": 1,
+        "step": 23,
+        "inputTokens": 1283,
+        "outputTokens": 230,
+        "totalTokens": 43497
+      },
+      {
+        "turn": 1,
+        "step": 24,
+        "inputTokens": 2304,
+        "outputTokens": 248,
+        "totalTokens": 45944
+      },
+      {
+        "turn": 1,
+        "step": 25,
+        "inputTokens": 1242,
+        "outputTokens": 199,
+        "totalTokens": 47265
+      },
+      {
+        "turn": 1,
+        "step": 26,
+        "inputTokens": 3324,
+        "outputTokens": 491,
+        "totalTokens": 51047
+      },
+      {
+        "turn": 1,
+        "step": 27,
+        "inputTokens": 1601,
+        "outputTokens": 1255,
+        "totalTokens": 53800
+      },
+      {
+        "turn": 1,
+        "step": 28,
+        "inputTokens": 31542,
+        "outputTokens": 328,
+        "totalTokens": 48510
+      },
+      {
+        "turn": 1,
+        "step": 29,
+        "inputTokens": 433,
+        "outputTokens": 122,
+        "totalTokens": 48939
+      },
+      {
+        "turn": 1,
+        "step": 30,
+        "inputTokens": 1121,
+        "outputTokens": 643,
+        "totalTokens": 50532
+      },
+      {
+        "turn": 1,
+        "step": 31,
+        "inputTokens": 886,
+        "outputTokens": 294,
+        "totalTokens": 51612
+      },
+      {
+        "turn": 1,
+        "step": 32,
+        "inputTokens": 760,
+        "outputTokens": 302,
+        "totalTokens": 52646
+      },
+      {
+        "turn": 1,
+        "step": 33,
+        "inputTokens": 1839,
+        "outputTokens": 565,
+        "totalTokens": 55012
+      },
+      {
+        "turn": 1,
+        "step": 34,
+        "inputTokens": 1236,
+        "outputTokens": 118,
+        "totalTokens": 56266
+      },
+      {
+        "turn": 1,
+        "step": 35,
+        "inputTokens": 1701,
+        "outputTokens": 672,
+        "totalTokens": 58437
+      },
+      {
+        "turn": 1,
+        "step": 36,
+        "inputTokens": 521,
+        "outputTokens": 959,
+        "totalTokens": 59848
+      },
+      {
+        "turn": 1,
+        "step": 37,
+        "inputTokens": 16175,
+        "outputTokens": 513,
+        "totalTokens": 56368
+      },
+      {
+        "turn": 1,
+        "step": 38,
+        "inputTokens": 517,
+        "outputTokens": 3765,
+        "totalTokens": 60602
+      }
+    ],
+    "totalSteps": 38,
+    "peakInputTokens": 31542,
+    "cumulativeInputTokens": 132840,
+    "cumulativeOutputTokens": 18559,
+    "cumulativeTotalTokens": 1493607,
+    "totalCacheRead": 0,
+    "toolCalls": {
+      "skill": 1,
+      "canvas_search": 3,
+      "canvas_unfold": 14,
+      "read": 28,
+      "grep": 8,
+      "edit": 4,
+      "canvas_fold": 6,
+      "canvas_view": 1
+    },
+    "systemMessageCount": 1,
+    "step1HasCanvasMap": true,
+    "systemMessagesByteIdentical": true,
+    "compactionPruneCount": 27,
+    "shadowedTokensTotal": 22720,
+    "surfaceReplaceCount": 27,
+    "canvasSnapshotCount": 50,
+    "canvasActions": {
+      "unfold": 41,
+      "fold": 6,
+      "evict": 2,
+      "pin": 1
+    },
+    "canvasNoteCount": 6,
+    "editGuardRejects": 1,
+    "readRewrites": 2,
+    "peakCanvasUsedTokens": 12905,
+    "finalCanvasUsedTokens": 5435,
+    "finalTextPreview": "All three edits are verified in place. Here's the complete result.\n\n## Part 1 — Diagnostic helpers (3 files, edited in place)\n\n**1. `packages/core/system-prompt/src/index.ts` L339–351**\n```ts\nexport function formatSectionOrderSummary(names: readonly string[]): string {\n  if (names.length === 0) return 'sections=0'\n  const head = names.slice(0, 6).join(', ')\n  return `sections=${names.length} [${he"
+  }
+]

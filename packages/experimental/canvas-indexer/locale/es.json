@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Indexador de lienzo de código",
+    "description": "Indexa el código fuente del espacio de trabajo en un grafo SQLite multirresolución para navegación estructurada."
+  }
+}

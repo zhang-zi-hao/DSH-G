@@ -1,0 +1,31 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`@deepseek-ai/dsh-tool-canvas > replays a recorded multi-step canvas session and shrinks the model-visible tool payloads 1`] = `
+[
+  {
+    "callId": "r-1",
+    "text": "[canvas-context] Soft-evicted (LRU step 1, distance 0 from focus): mod:src/math.ts [module] folded back to the system map; re-unfold if needed.",
+  },
+  {
+    "callId": "r-2",
+    "text": "[canvas-context] Soft-evicted (LRU step 2, distance 0 from focus): sym:src/big.ts#bigRoutine [symbol] folded back to the system map; re-unfold if needed.",
+  },
+  {
+    "callId": "r-3",
+    "text": "<canvas-view indexVersion="1" budget="544/200" entries="2">
+focus: sym:src/big.ts#bigRoutine, mod:src/math.ts
+opened:
+  - sym:src/big.ts#bigRoutine [source] 445 tok (src/big.ts:1-53) — inspect big routine
+  - mod:src/math.ts [source] 99 tok (src/math.ts:1-10) — inspect multiply
+</canvas-view>",
+  },
+  {
+    "callId": "r-4",
+    "text": "[canvas-context] Folded: mod:src/calc.ts [source] folded back to the system map; re-unfold if needed. Notes: area delegates to multiply",
+  },
+  {
+    "callId": "r-5",
+    "text": "Folded mod:src/calc.ts -> map (reclaimed ~13 tok; working set 0/200 tok).",
+  },
+]
+`;

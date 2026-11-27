@@ -1,0 +1,143 @@
+.root {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  height: 100%;
+  padding: 12px;
+  color: var(--dsh-text-primary, currentColor);
+  font-size: 13px;
+  line-height: 1.45;
+  overflow: auto;
+  box-sizing: border-box;
+}
+
+.fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: var(--dsh-surface-primary, #ffffff);
+}
+
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--dsh-border-subtle, rgba(128, 128, 128, 0.25));
+}
+
+.metaRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.button {
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--dsh-border-subtle, rgba(128, 128, 128, 0.3));
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 500;
+  border: 1px solid var(--dsh-border-subtle, rgba(128, 128, 128, 0.3));
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sectionTitle {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--dsh-text-secondary, inherit);
+}
+
+.graphSvg {
+  width: 100%;
+  min-height: 120px;
+  border: 1px solid var(--dsh-border-subtle, rgba(128, 128, 128, 0.25));
+  border-radius: 8px;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--dsh-border-subtle, rgba(128, 128, 128, 0.2));
+}
+
+.rowText {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.detailPre {
+  margin: 0;
+  padding: 8px;
+  border-radius: 6px;
+  border: 1px solid var(--dsh-border-subtle, rgba(128, 128, 128, 0.25));
+  font-family: var(--dsh-font-mono, monospace);
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-x: auto;
+  max-height: 240px;
+}
+
+.noteForm {
+  display: flex;
+  gap: 6px;
+}
+
+.noteInput {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--dsh-border-subtle, rgba(128, 128, 128, 0.3));
+  background: transparent;
+  color: inherit;
+  font-size: 13px;
+}
+
+.notice {
+  padding: 8px;
+  border-radius: 6px;
+  border: 1px solid var(--dsh-border-subtle, rgba(128, 128, 128, 0.3));
+}

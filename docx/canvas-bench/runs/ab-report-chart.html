@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>dsh-canvas Real-Session A/B/C Benchmark</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: var(--font-sans, system-ui, -apple-system, sans-serif);
+    color: var(--foreground);
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+  .kpi {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius, 8px);
+    padding: 12px 14px;
+  }
+  .kpi-label {
+    font-size: 11px;
+    color: var(--muted-foreground, var(--muted));
+    margin-bottom: 4px;
+  }
+  .kpi-val {
+    font-family: var(--font-mono, monospace);
+    font-size: 20px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+  .kpi-sub {
+    font-size: 11px;
+    margin-top: 3px;
+    color: var(--muted-foreground, var(--muted));
+  }
+  .good { color: var(--success, #22c55e); font-weight: 600; }
+  .panel {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius, 8px);
+    padding: 16px;
+    margin-bottom: 12px;
+  }
+  .panel-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+  }
+  .panel-title {
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .legend {
+    display: flex;
+    gap: 14px;
+    flex-wrap: wrap;
+    font-size: 11px;
+    color: var(--muted-foreground, var(--muted));
+  }
+  .legend-item { display: inline-flex; align-items: center; gap: 5px; }
+  .dot { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+  svg { width: 100%; display: block; }
+  .bars { display: grid; gap: 10px; }
+  .bar-group-title { font-size: 11px; color: var(--muted-foreground, var(--muted)); margin-bottom: 4px; }
+  .bar-row {
+    display: grid;
+    grid-template-columns: 118px 1fr 78px;
+    align-items: center;
+    gap: 8px;
+    margin: 4px 0;
+  }
+  .bar-name { font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bar-track {
+    height: 14px;
+    background: var(--secondary);
+    border-radius: 4px;
+    overflow: hidden;
+  }
+  .bar-fill { height: 100%; border-radius: 4px; }
+  .bar-num {
+    font-family: var(--font-mono, monospace);
+    font-size: 11.5px;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+  @media (max-width: 560px) {
+    .grid { grid-template-columns: 1fr; }
+    .bar-row { grid-template-columns: 92px 1fr 68px; }
+  }
+</style>
+</head>
+<body>
+  <div class="grid">
+    <div class="kpi">
+      <div class="kpi-label">峰值上下文窗口 (Canvas 12K vs Baseline)</div>
+      <div class="kpi-val">41.6K <span style="font-size:13px;font-weight:400;opacity:.65">/ 90.0K</span></div>
+      <div class="kpi-sub"><span class="good">-53.7%</span>（9 文件跨文件修改与审计）</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">累计新输入 Token (Uncached Input)</div>
+      <div class="kpi-val">33.7K <span style="font-size:13px;font-weight:400;opacity:.65">/ 142.0K</span></div>
+      <div class="kpi-sub"><span class="good">-76.2%</span>（节省 4.2× 重复新输入）</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">P0/P1 核心机制实测验证</div>
+      <div class="kpi-val"><span class="good">5 / 5 PASS</span></div>
+      <div class="kpi-sub">P0-1 回收×2 · P0-2 守卫零死循环 · P1-3 跨会话缓存</div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-head">
+      <div class="panel-title">每步上下文窗口增长曲线（Step Context Size, totalTokens）</div>
+      <div class="legend">
+        <span class="legend-item"><i class="dot" style="background:var(--chart-1,#ef4444)"></i>A: Baseline 无画布 (17步, 峰 90.0K)</span>
+        <span class="legend-item"><i class="dot" style="background:var(--chart-2,#22c55e)"></i>B: Canvas 12K (27步, 峰 41.6K)</span>
+        <span class="legend-item"><i class="dot" style="background:var(--chart-3,#3b82f6)"></i>C: Canvas 2K 紧预算 (32步, 峰 51.0K)</span>
+      </div>
+    </div>
+    <div id="line-chart" style="height:240px;"></div>
+  </div>
+
+  <div class="panel" style="margin-bottom:0">
+    <div class="panel-head">
+      <div class="panel-title">核心 Token 指标对比（越低越好）</div>
+      <div class="legend"><span>模型：workbuddy-ai/deepseek-v4.1-flash-sg · 工作区：bench-indexer (9 TS 文件 / 213 KB)</span></div>
+    </div>
+    <div class="bars">
+      <div>
+        <div class="bar-group-title">峰值上下文（Peak Context Tokens）</div>
+        <div class="bar-row"><div class="bar-name">A · Baseline</div><div class="bar-track"><div class="bar-fill" style="width:100%;background:var(--chart-1,#ef4444)"></div></div><div class="bar-num">89,975</div></div>
+        <div class="bar-row"><div class="bar-name">B · Canvas 12K</div><div class="bar-track"><div class="bar-fill" style="width:46.3%;background:var(--chart-2,#22c55e)"></div></div><div class="bar-num">41,628</div></div>
+        <div class="bar-row"><div class="bar-name">C · Canvas 2K</div><div class="bar-track"><div class="bar-fill" style="width:56.7%;background:var(--chart-3,#3b82f6)"></div></div><div class="bar-num">51,049</div></div>
+      </div>
+      <div>
+        <div class="bar-group-title">累计新输入（Cumulative Uncached Input Tokens）</div>
+        <div class="bar-row"><div class="bar-name">A · Baseline</div><div class="bar-track"><div class="bar-fill" style="width:100%;background:var(--chart-1,#ef4444)"></div></div><div class="bar-num">142,031</div></div>
+        <div class="bar-row"><div class="bar-name">B · Canvas 12K</div><div class="bar-track"><div class="bar-fill" style="width:23.8%;background:var(--chart-2,#22c55e)"></div></div><div class="bar-num">33,745</div></div>
+        <div class="bar-row"><div class="bar-name">C · Canvas 2K</div><div class="bar-track"><div class="bar-fill" style="width:33.7%;background:var(--chart-3,#3b82f6)"></div></div><div class="bar-num">47,909</div></div>
+      </div>
+      <div>
+        <div class="bar-group-title">全会话累计总 Token（Cumulative Total Tokens）</div>
+        <div class="bar-row"><div class="bar-name">A · Baseline</div><div class="bar-track"><div class="bar-fill" style="width:100%;background:var(--chart-1,#ef4444)"></div></div><div class="bar-num">1,009,088</div></div>
+        <div class="bar-row"><div class="bar-name">B · Canvas 12K</div><div class="bar-track"><div class="bar-fill" style="width:68.7%;background:var(--chart-2,#22c55e)"></div></div><div class="bar-num">693,404</div></div>
+        <div class="bar-row"><div class="bar-name">C · Canvas 2K</div><div class="bar-track"><div class="bar-fill" style="width:92.0%;background:var(--chart-3,#3b82f6)"></div></div><div class="bar-num">928,635</div></div>
+      </div>
+    </div>
+  </div>
+
+<script>
+const series = [
+  {
+    name: 'Baseline',
+    color: 'var(--chart-1, #ef4444)',
+    data: [8427,8636,10308,10545,39856,51312,58921,64597,71458,81263,84547,84907,85149,85893,86085,87209,89975],
+  },
+  {
+    name: 'Canvas 12K',
+    color: 'var(--chart-2, #22c55e)',
+    data: [10010,10317,12339,13263,14639,16764,18766,19389,19730,20021,21147,22283,23919,25243,26484,28527,30663,31268,32224,33129,34228,35730,36731,37221,37926,39815,41628],
+  },
+  {
+    name: 'Canvas 2K',
+    color: 'var(--chart-3, #3b82f6)',
+    data: [10022,11535,12561,14006,14417,15388,16730,17699,21935,22226,22554,22583,24175,26212,26863,27833,28646,29485,29878,30799,31435,34042,37026,38748,39322,41142,42855,44194,46089,48134,49052,51049],
+  },
+];
+
+const W = 680, H = 240, padL = 48, padR = 16, padT = 14, padB = 28;
+const plotW = W - padL - padR, plotH = H - padT - padB;
+const maxX = 32, maxY = 100000;
+const x = (s) => padL + ((s - 1) / (maxX - 1)) * plotW;
+const y = (v) => padT + (1 - v / maxY) * plotH;
+
+let svg = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="Per-step context token growth">`;
+for (let tick = 0; tick <= 100000; tick += 20000) {
+  const yy = y(tick).toFixed(1);
+  svg += `<line x1="${padL}" y1="${yy}" x2="${W - padR}" y2="${yy}" stroke="var(--border)" stroke-dasharray="${tick === 0 ? '' : '3 3'}" />`;
+  svg += `<text x="${padL - 8}" y="${Number(yy) + 3.5}" text-anchor="end" font-size="10" fill="var(--muted-foreground, var(--muted))" font-family="var(--font-mono, monospace)">${tick / 1000}K</text>`;
+}
+for (let step = 1; step <= 32; step += 5) {
+  const xx = x(step).toFixed(1);
+  svg += `<text x="${xx}" y="${H - 8}" text-anchor="middle" font-size="10" fill="var(--muted-foreground, var(--muted))" font-family="var(--font-mono, monospace)">S${step}</text>`;
+}
+// Annotate Run C prune events at S10 & S12
+for (const ps of [10, 12]) {
+  const xx = x(ps).toFixed(1);
+  svg += `<line x1="${xx}" y1="${padT}" x2="${xx}" y2="${padT + plotH}" stroke="var(--chart-3, #3b82f6)" stroke-opacity="0.35" stroke-dasharray="2 2" />`;
+}
+svg += `<text x="${x(11).toFixed(1)}" y="${padT + 10}" text-anchor="middle" font-size="9.5" fill="var(--chart-3, #3b82f6)">P0-1 prune (S10/S12)</text>`;
+
+for (const s of series) {
+  const pts = s.data.map((v, i) => `${x(i + 1).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
+  svg += `<polyline fill="none" stroke="${s.color}" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" points="${pts}" />`;
+  const lastX = x(s.data.length).toFixed(1);
+  const lastY = y(s.data[s.data.length - 1]).toFixed(1);
+  svg += `<circle cx="${lastX}" cy="${lastY}" r="3.5" fill="${s.color}" />`;
+}
+svg += `</svg>`;
+document.getElementById('line-chart').innerHTML = svg;
+</script>
+</body>
+</html>
