@@ -32,7 +32,7 @@
 | `@deepseek-ai/dsh-tool-present` | `present` | `ctx.workingDirectory`、`ctx.tools`, `ctx.fs`, `ctx.agents` | `tool/call`, `deliverables/presented 在成功的最终结果之后`, `tool/result` | - | 交付归调用方 Session 所有；Web ui-deliverables 提供源文件打开与卡片。 |
 | `@deepseek-ai/dsh-tool-pwsh` | `pwsh` | `ctx.workingDirectory`、`ctx.tools`、`ctx.shell`、`ctx.systemPrompt`、`ctx.shellEnv`、`ctx.jobs for run_in_background and the job-backed foreground path` | `tool/call`、`tool/result` | - | pwsh 工具是 Windows 组合中 bash 执行器 seam 的 PowerShell 方言消费方（由 `@deepseek-ai/dsh-pwsh-local` 等 PowerShell 执行器为 `ctx.shell` 提供后端）；除沙箱接口外，它逐项对应 bash 工具调用。使用 `run_in_background` 的运行会注册到通用 `ctx.jobs` 运行时，并通过 `job_*` 工具收集／停止；托管的 `DSH_*` 环境来自 `@deepseek-ai/dsh-shell-env`。每次调用都在新进程中运行，不使用持久 PTY 会话。路径采用原生 `C:\...` 形式，变量采用 `$env:NAME`。 |
 | `@deepseek-ai/dsh-tool-cordis` | `cordis_inspect` | `ctx.tools`, `ctx.cordisInspect` | `tool/call`, `tool/result` | - | 标准模式和创造模式提供一个只读运行时检查工具。省略 query 获取 provider 目录；传入 query 查询已声明的方法。Cordis host runner 提供检查注册表；Client 查询需要已连接页面。持久化变更编写为组合包，再通过 plugin_manager 安装。 |
-| `@deepseek-ai/dsh-tool-canvas` | `canvas_search`、`canvas_trace`、`canvas_unfold` | `ctx.workingDirectory`、`ctx.tools`、`ctx.canvas`、`ctx.systemPrompt` | `tool/call`、`tool/result` | - | 基于 `ctx.canvas` 的三个只读多分辨率导航工具：`canvas_search` 在不倾倒整份文件的前提定位节点，`canvas_unfold` 查看架构块接口、模块骨架、符号控制流大纲或带行号的磁盘源码行，`canvas_trace` 沿多跳调用、导入、继承与共享资源超边追踪关系。 |
+| `@deepseek-ai/dsh-tool-canvas` | `canvas_focus`、`canvas_note` | `ctx.workingDirectory`、`ctx.tools`、`ctx.canvas`、`ctx.systemPrompt` | `tool/call`、`plugin:canvas/snapshot`、`plugin:canvas/note`、`tool/result` | - | 基于 `ctx.canvas` 与可选 `ctx.canvasContext` 的两个多分辨率代码画布工具：`canvas_focus` 通过 Personalized PageRank 在一步内组装查询条件化的 L4 至 L1 工作切片，`canvas_note` 记录哈希锚定的架构不变量或钉住关键节点以免受 Epoch 压缩淘汰。 |
 | `@deepseek-ai/dsh-tool-bash-persistent` | `bash` | `ctx.workingDirectory`、`ctx.tools`、`ctx.terminals`、`an owning Agent at execution time` | `tool/call`、`PTY shell state`、`tool/result` | - | 一个按所有者隔离的持久 bash 工具；部署组合提供 PTY 后端，并可覆盖面向模型的环境描述。 |
 | `@deepseek-ai/dsh-tool-pwsh-persistent` | `pwsh` | `ctx.workingDirectory`、`ctx.tools`、`ctx.terminals`、`an owning Agent at execution time` | `tool/call`、`PTY shell state`、`tool/result` | - | 一个按所有者隔离的持久 pwsh 工具，持久 bash 工具的 Windows 对应物；部署组合提供 pwsh 方言的 PTY 后端，并可覆盖面向模型的环境描述。 |
 | `@deepseek-ai/dsh-tool-str-replace-editor` | `str_replace_editor` | `ctx.tools`、`ctx.fs` | `tool/call`、`fs/observed after view presence/absence, edit absence, or successful mutation`、`tool/result` | - | 基于文件系统 seam 的独立查看／创建／唯一字面量替换／按行插入工具；可与任何 shell 或终端接口组合。 |
@@ -989,9 +989,9 @@ pwsh 工具是 Windows 组合中 bash 执行器 seam 的 PowerShell 方言消费
 
 ## `@deepseek-ai/dsh-tool-canvas`
 
-### `canvas_search`
+### `canvas_focus`
 
-按符号标识符、文件路径或词法关键词检索工作区多分辨率代码画布。返回稳定节点 ID（`blk:*`、`mod:*`、`sym:*`、`seg:*`）与单行预览，不倾倒原始文件全文。
+使用工作区代码图上的 Personalized PageRank，在一步调用内为符号、文件路径、错误诊断或架构查询组装多分辨率工作切片。对核心焦点匹配返回 L4 源码行，对关联调用方、被调方与模块返回 L3/L2/L1 结构上下文。
 
 ```json
 {
@@ -999,38 +999,22 @@ pwsh 工具是 Windows 组合中 bash 执行器 seam 的 PowerShell 方言消费
   "properties": {
     "query": {
       "type": "string",
-      "description": "Non-empty symbol name, path fragment, or search keywords."
+      "description": "Non-empty symbol identifier, file path, error diagnostic, node ID, or architectural concept."
     },
-    "kinds": {
-      "type": "array",
-      "description": "Optional node kind filter (`block`, `module`, `class`, `function`, `segment`).",
-      "items": {
-        "type": "string",
-        "enum": [
-          "block",
-          "module",
-          "class",
-          "function",
-          "segment"
-        ]
-      }
-    },
-    "within": {
-      "type": "string",
-      "description": "Optional ancestor node ID (`blk:*`, `mod:*`, `sym:*`) restricting matches to its subtree."
-    },
-    "limit": {
+    "hops": {
       "type": "integer",
-      "description": "Maximum hits to return (clamped to the deployment maximum)."
+      "description": "Dependency neighborhood radius (`1` to `3`, defaults to `2`)."
     },
-    "mode": {
-      "type": "string",
-      "description": "Retrieval mode (`symbol`, `lexical`, or `hybrid`; defaults to `hybrid`).",
-      "enum": [
-        "symbol",
-        "lexical",
-        "hybrid"
-      ]
+    "budgetTokens": {
+      "type": "integer",
+      "description": "Token budget for the returned multi-resolution slice (defaults to deployment budget)."
+    },
+    "lines": {
+      "type": "array",
+      "description": "Optional inclusive 1-based `[startLine, endLine]` window for focal source inspection.",
+      "items": {
+        "type": "integer"
+      }
     }
   },
   "required": [
@@ -1041,106 +1025,36 @@ pwsh 工具是 Windows 组合中 bash 执行器 seam 的 PowerShell 方言消费
 
 来源：[`packages/experimental/tool-canvas/src/tools.ts`](../packages/experimental/tool-canvas/src/tools.ts)
 
-### `canvas_trace`
+### `canvas_note`
 
-围绕代码画布节点遍历 1 至 3 跳 `calls`、`imports`、`inherits`、`dataflow` 或共享资源 `hyper` 边，返回紧凑的邻居契约或签名，不修改会话视图状态。
+记录持久化的哈希锚定架构笔记，或钉住／取消钉住画布节点，使已核实的不变量与跨模块契约跨过 Epoch 上下文压缩得以保留。
 
 ```json
 {
   "type": "object",
   "properties": {
+    "text": {
+      "type": "string",
+      "description": "Concise verified invariant, interface contract, or investigation finding."
+    },
     "node": {
       "type": "string",
-      "description": "Origin canvas node ID (`blk:*`, `mod:*`, or `sym:*`)."
+      "description": "Optional canvas node ID (`blk:*`, `mod:*`, `sym:*`) to anchor the note to its current AST hash."
     },
-    "edge": {
-      "type": "string",
-      "description": "Optional relationship filter (`calls`, `imports`, `inherits`, `dataflow`, `tests`, or `hyper`).",
-      "enum": [
-        "calls",
-        "imports",
-        "inherits",
-        "dataflow",
-        "tests",
-        "hyper"
-      ]
-    },
-    "dir": {
-      "type": "string",
-      "description": "Traversal direction (`in`, `out`, or `both`; defaults to `both`).",
-      "enum": [
-        "in",
-        "out",
-        "both"
-      ]
-    },
-    "hops": {
-      "type": "integer",
-      "description": "Maximum hop distance (`1` to `3`, defaults to `1`)."
-    },
-    "at": {
-      "type": "string",
-      "description": "Summary detail level for reached neighbors (`block`, `module`, or `symbol`; defaults to `symbol`).",
-      "enum": [
-        "block",
-        "module",
-        "symbol"
-      ]
+    "pin": {
+      "type": "boolean",
+      "description": "Optional pin flag (`true` to protect `node` from coarsening, `false` to release protection)."
     }
   },
   "required": [
-    "node"
+    "text"
   ]
 }
 ```
 
 来源：[`packages/experimental/tool-canvas/src/tools.ts`](../packages/experimental/tool-canvas/src/tools.ts)
 
-### `canvas_unfold`
-
-将代码画布节点（`blk:*`、`mod:*`、`sym:*`、`seg:*`）展开至选定的细节层级：`boundary`（跨块接口符号）、`block`（ETM 契约）、`module`（文件签名骨架）、`symbol`（控制流大纲）或 `source`（带行号的实时磁盘源码行，可选通过 `lines: [start, end]` 收窄行区间）。
-
-```json
-{
-  "type": "object",
-  "properties": {
-    "node": {
-      "type": "string",
-      "description": "Target canvas node ID (`blk:*`, `mod:*`, `sym:*`, or `seg:*`)."
-    },
-    "to": {
-      "type": "string",
-      "description": "Detail level (`block`, `boundary`, `module`, `symbol`, or `source`). Omit for the node kind default.",
-      "enum": [
-        "block",
-        "boundary",
-        "module",
-        "symbol",
-        "source"
-      ]
-    },
-    "lines": {
-      "type": "array",
-      "description": "Optional inclusive 1-based `[startLine, endLine]` window when unfolding to `source`.",
-      "items": {
-        "type": "integer"
-      }
-    },
-    "reason": {
-      "type": "string",
-      "description": "Concise explanation of why this node and detail level are needed now."
-    }
-  },
-  "required": [
-    "node",
-    "reason"
-  ]
-}
-```
-
-来源：[`packages/experimental/tool-canvas/src/tools.ts`](../packages/experimental/tool-canvas/src/tools.ts)
-
-基于 `ctx.canvas` 的三个只读多分辨率导航工具：`canvas_search` 在不倾倒整份文件的前提定位节点，`canvas_unfold` 查看架构块接口、模块骨架、符号控制流大纲或带行号的磁盘源码行，`canvas_trace` 沿多跳调用、导入、继承与共享资源超边追踪关系。
+基于 `ctx.canvas` 与可选 `ctx.canvasContext` 的两个多分辨率代码画布工具：`canvas_focus` 通过 Personalized PageRank 在一步内组装查询条件化的 L4 至 L1 工作切片，`canvas_note` 记录哈希锚定的架构不变量或钉住关键节点以免受 Epoch 压缩淘汰。
 
 <a id="deepseek-aidsh-tool-bash-persistent"></a>
 

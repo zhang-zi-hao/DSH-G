@@ -1,9 +1,0 @@
-# Tight-budget overlay for Run C: forces pre-step soft eviction (90%/70% hysteresis)
-# and SurfaceOp.replace + compaction/prune recycling in a real multi-step LLM session.
-
-- id: canvas-context
-  name: '@deepseek-ai/dsh-canvas-context'
-  config:
-    budgetTokens: 2000
-    evictHighWatermark: 0.9
-    evictLowWatermark: 0.7

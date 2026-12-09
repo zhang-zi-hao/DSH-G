@@ -1,12 +1,12 @@
 /**
- * Deterministic multi-resolution text renderers for L0/L1 system maps, L1–L4 node unfolds
- * (including ILM `boundary` unfolds and large-function segment guidance), and multi-hop traces.
+ * Deterministic multi-resolution text renderers for attention- and centrality-ranked L0/L1 system maps,
+ * L1–L4 node unfolds (including ILM `boundary` unfolds and large-function segment guidance), and traces.
  *
  * @module @deepseek-ai/dsh-canvas-indexer/render
  */
 
-import { readFile } from 'node:fs/promises'
-import { isAbsolute, relative, resolve } from 'node:path'
+import { readFile, realpath } from 'node:fs/promises'
+import { resolve } from 'node:path'
 import {
   CanvasError,
   type CanvasBlockLink,
@@ -14,6 +14,7 @@ import {
   type CanvasHyperedge,
   type CanvasNode,
   type CanvasNodeId,
+  type CanvasProjectCheck,
   type CanvasTraceLevel,
   type CanvasTraceNeighbor,
   type CanvasTraceResult,
@@ -23,6 +24,7 @@ import {
   type CanvasUnfoldSpec,
 } from '@deepseek-ai/dsh-canvas'
 import { defined, estimateTokens, splitSourceLines } from './facts.ts'
+import { isPathOutsideRoot } from './project-checks.ts'
 
 /** Read-only graph lookup interface consumed by renderers. */
 export interface GraphReadView {
@@ -35,17 +37,63 @@ export interface GraphReadView {
   counts(): { blocks: number; modules: number; symbols: number }
 }
 
+function formatCheckCommand(check: CanvasProjectCheck): string {
+  const cmd = check.argv.join(' ')
+  return check.cwd === '.' ? cmd : `(${check.cwd}) ${cmd}`
+}
+
+function checkPriority(check: CanvasProjectCheck): number {
+  const last = defined(check.argv[check.argv.length - 1])
+  if (last === 'test' || last.startsWith('test:') || last === 'pytest') return 0
+  if (last === 'typecheck' || last.startsWith('typecheck:')) return 1
+  if (last === 'lint' || last.startsWith('lint:')) return 2
+  if (last === 'check' || last.startsWith('check:')) return 3
+  return 4
+}
+
+function formatCompactChecks(checks: readonly CanvasProjectCheck[] | undefined, maxCount: number): string {
+  if (checks === undefined || checks.length === 0) return ''
+  const ordered = [...checks].sort((a, b) => checkPriority(a) - checkPriority(b))
+  const shown = ordered.slice(0, maxCount).map(formatCheckCommand).join(', ')
+  const extra = ordered.length > maxCount ? ` (+${String(ordered.length - maxCount)})` : ''
+  return `${shown}${extra}`
+}
+
 function shortSymbolLabel(id: CanvasNodeId): string {
   const hashIdx = id.indexOf('#')
   return hashIdx >= 0 ? id.slice(hashIdx + 1) : id
 }
 
+/** Default maximum number of `blk:*` lines emitted in a rendered `<canvas-map>`. */
+export const DEFAULT_MAX_MAP_BLOCKS = 64
+
+/** Options controlling `<canvas-map>` rendering. */
+export interface RenderSystemMapOptions {
+  /** Maximum number of `blk:*` lines included before emitting a rollup line. Defaults to `64`. */
+  readonly maxMapBlocks?: number
+  /** Optional PPR attention map (`nodeId -> [0, 1]`) used to prioritize active blocks over cold ones. */
+  readonly attention?: Readonly<Record<string, number>>
+}
+
+function blockPriorityScore(blk: CanvasNode, attention?: Readonly<Record<string, number>>): number {
+  const attn = attention?.[blk.id] ?? 0
+  const c = blk.repr.contract
+  if (c === undefined) return attn * 1000 + blk.members.length
+  return attn * 1000
+    + c.dependedBy.length * 8
+    + c.dependsOn.length * 4
+    + c.boundarySymbols.length * 2
+    + c.publicApi.length
+}
+
 /**
- * Render the deterministic L0/L1 workspace map. Identical graph versions yield byte-identical strings.
+ * Render the L0/L1 workspace map ranked by query-conditioned attention and topological centrality
+ * (never blind ASCII order). Identical graph versions and attention inputs yield byte-identical strings.
  * @param view - read-only workspace graph view.
+ * @param options - optional map rendering limits and attention weights.
  * @returns formatted L0/L1 map text.
  */
-export function renderSystemMap(view: GraphReadView): string {
+export function renderSystemMap(view: GraphReadView, options?: RenderSystemMapOptions): string {
   const { blocks, modules, symbols } = view.counts()
   const lines = [
     `<canvas-map v=${String(view.version)} blocks=${String(blocks)} modules=${String(modules)} symbols=${String(symbols)}>`,
@@ -56,7 +104,16 @@ export function renderSystemMap(view: GraphReadView): string {
     lines.push(`summary${staleTag}: ${sysNode.repr.summary}`)
   }
 
-  for (const blk of view.getBlockNodes()) {
+  const allBlocks = view.getBlockNodes()
+  const maxMapBlocks = options?.maxMapBlocks ?? DEFAULT_MAX_MAP_BLOCKS
+  const rankedBlocks = [...allBlocks].sort(
+    (a, b) => blockPriorityScore(b, options?.attention) - blockPriorityScore(a, options?.attention)
+      || a.id.localeCompare(b.id),
+  )
+  const visibleBlocks = rankedBlocks.slice(0, maxMapBlocks)
+  const omittedBlocks = rankedBlocks.length - visibleBlocks.length
+
+  for (const blk of visibleBlocks) {
     const c = blk.repr.contract
     const stalePrefix = blk.stale ? '~stale ' : ''
     if (c === undefined) {
@@ -68,7 +125,18 @@ export function renderSystemMap(view: GraphReadView): string {
     const depsText = c.dependsOn.length > 0
       ? ` | deps: ${c.dependsOn.slice(0, 5).join(', ')}${c.dependsOn.length > 5 ? ` (+${String(c.dependsOn.length - 5)})` : ''}`
       : ''
-    lines.push(`${stalePrefix}[${blk.id}] ${c.responsibility} | api: ${apiText}${fxText}${depsText}`)
+    const compactChecks = formatCompactChecks(c.checks, 2)
+    const checksText = compactChecks.length > 0
+      ? ` | checks: ${compactChecks}`
+      : c.checkIssues !== undefined && c.checkIssues.length > 0
+        ? ` | check-issues: ${String(c.checkIssues.length)}`
+        : ''
+    lines.push(`${stalePrefix}[${blk.id}] ${c.responsibility} | api: ${apiText}${fxText}${depsText}${checksText}`)
+  }
+  if (omittedBlocks > 0) {
+    lines.push(
+      `... (${String(omittedBlocks)} lower-centrality blocks omitted; cap=${String(maxMapBlocks)}; use canvas_focus(query) to inspect any block or symbol)`,
+    )
   }
 
   const hyperedges = view.getHyperedges().slice(0, 12)
@@ -118,6 +186,12 @@ function renderBlockDetail(node: CanvasNode): string {
     `sideEffects: ${c.sideEffects.join(', ') || '(none)'}`,
     `externalPackages: ${c.externalPackages.join(', ') || '(none)'}`,
   ]
+  if (c.checks !== undefined && c.checks.length > 0) {
+    lines.push(`checks: ${c.checks.map(formatCheckCommand).join('; ')}`)
+  }
+  if (c.checkIssues !== undefined && c.checkIssues.length > 0) {
+    lines.push(`checkIssues: ${c.checkIssues.join('; ')}`)
+  }
   if (staleBanner.length > 0) lines.push(staleBanner.trim())
   lines.push('</block>')
   return lines.join('\n')
@@ -131,6 +205,13 @@ function renderBlockBoundary(node: CanvasNode, view: GraphReadView): string {
   ]
   if (c !== undefined) {
     lines.push(`responsibility: ${c.responsibility}`)
+    const boundaryChecks = formatCompactChecks(c.checks, 4)
+    if (boundaryChecks.length > 0) {
+      lines.push(`checks: ${boundaryChecks}`)
+    }
+    if (c.checkIssues !== undefined && c.checkIssues.length > 0) {
+      lines.push(`checkIssues: ${c.checkIssues.join('; ')}`)
+    }
     if (c.boundarySymbols.length === 0) {
       lines.push('boundarySymbols: (no cross-block edges; publicApi listed below)')
       for (const apiId of c.publicApi) {
@@ -165,8 +246,7 @@ async function readWorkspaceSourceWindow(
 ): Promise<{ numberedText: string; actualStart: number; actualEnd: number; totalLines: number }> {
   const rootResolved = resolve(workspaceRoot)
   const candidate = resolve(rootResolved, relFilePath)
-  const rel = relative(rootResolved, candidate)
-  if (rel.startsWith('..') || isAbsolute(rel)) {
+  if (isPathOutsideRoot(rootResolved, candidate)) {
     throw new CanvasError(
       `source path "${relFilePath}" resolves outside workspace "${rootResolved}"`,
       'CANVAS_SOURCE_OUT_OF_WORKSPACE',
@@ -175,9 +255,17 @@ async function readWorkspaceSourceWindow(
 
   let raw: string
   try {
-    raw = await readFile(candidate, { encoding: 'utf8', ...(signal === undefined ? {} : { signal }) })
+    const canonicalRoot = await realpath(rootResolved)
+    const canonicalTarget = await realpath(candidate)
+    if (isPathOutsideRoot(canonicalRoot, canonicalTarget)) {
+      throw new CanvasError(
+        `source path "${relFilePath}" resolves outside workspace "${canonicalRoot}"`,
+        'CANVAS_SOURCE_OUT_OF_WORKSPACE',
+      )
+    }
+    raw = await readFile(canonicalTarget, { encoding: 'utf8', ...(signal === undefined ? {} : { signal }) })
   } catch (error) {
-    if ((error as Error).name === 'AbortError') throw error
+    if (error instanceof CanvasError || (error as Error).name === 'AbortError') throw error
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
       throw new CanvasError(`source file "${relFilePath}" does not exist on disk`, 'CANVAS_SOURCE_NOT_FOUND', { cause: error })
     }
@@ -205,12 +293,14 @@ async function readWorkspaceSourceWindow(
  * @param spec - resolved unfold specification.
  * @param view - read-only graph view for `spec.workspaceRoot`.
  * @param signal - optional cancellation signal.
+ * @param mapOptions - optional map rendering limits used when unfolding `sys:`.
  * @returns canonical unfold result.
  */
 export async function executeUnfold(
   spec: CanvasUnfoldSpec,
   view: GraphReadView,
   signal?: AbortSignal,
+  mapOptions?: RenderSystemMapOptions,
 ): Promise<CanvasUnfoldResult> {
   const node = view.getNode(spec.node)
   if (node === undefined) {
@@ -223,52 +313,37 @@ export async function executeUnfold(
     signal?.throwIfAborted()
   }
 
-  if (node.kind === 'system') {
-    const mapText = renderSystemMap(view)
-    return {
-      indexVersion: view.version,
-      node: node.id,
-      kind: node.kind,
-      resolvedLevel: 'block',
-      text: mapText,
-      estimatedTokens: estimateTokens(mapText),
-      stale: node.stale,
-      budgetExceeded: false,
-    }
-  }
+  const reply = (
+    resolvedLevel: CanvasUnfoldLevel,
+    text: string,
+    stale: boolean,
+    span?: CanvasNode['span'],
+  ): CanvasUnfoldResult => ({
+    indexVersion: view.version,
+    node: node.id,
+    kind: node.kind,
+    resolvedLevel,
+    text,
+    estimatedTokens: estimateTokens(text),
+    stale,
+    budgetExceeded: false,
+    ...(span === undefined ? {} : { span }),
+  })
+
+  if (node.kind === 'system') return reply('block', renderSystemMap(view, mapOptions), node.stale)
 
   if (requested === 'block') {
-    const targetBlock = node.kind === 'block'
-      ? node
-      : findAncestorOfKind(node, 'block', view)
-    const text = targetBlock !== undefined ? renderBlockDetail(targetBlock) : nodeFirstLine(node)
-    return {
-      indexVersion: view.version,
-      node: node.id,
-      kind: node.kind,
-      resolvedLevel: 'block',
-      text,
-      estimatedTokens: estimateTokens(text),
-      stale: targetBlock?.stale ?? node.stale,
-      budgetExceeded: false,
-    }
+    const targetBlock = node.kind === 'block' ? node : findAncestorOfKind(node, 'block', view)
+    return reply(
+      'block',
+      targetBlock !== undefined ? renderBlockDetail(targetBlock) : nodeFirstLine(node),
+      targetBlock?.stale ?? node.stale,
+    )
   }
 
   if (requested === 'boundary') {
-    const targetBlock = node.kind === 'block'
-      ? node
-      : findAncestorOfKind(node, 'block', view) ?? node
-    const text = renderBlockBoundary(targetBlock, view)
-    return {
-      indexVersion: view.version,
-      node: node.id,
-      kind: node.kind,
-      resolvedLevel: 'boundary',
-      text,
-      estimatedTokens: estimateTokens(text),
-      stale: targetBlock.stale,
-      budgetExceeded: false,
-    }
+    const targetBlock = node.kind === 'block' ? node : findAncestorOfKind(node, 'block', view) ?? node
+    return reply('boundary', renderBlockBoundary(targetBlock, view), targetBlock.stale)
   }
 
   if (requested === 'module') {
@@ -278,49 +353,21 @@ export async function executeUnfold(
         .filter((m): m is CanvasNode => m !== undefined)
         .map(m => `[${m.id}] ${nodeFirstLine(m)}`)
         .join('\n')
-      const text = `<block-modules ${node.id}>\n${modSummaries}\n</block-modules>`
-      return {
-        indexVersion: view.version,
-        node: node.id,
-        kind: node.kind,
-        resolvedLevel: 'module',
-        text,
-        estimatedTokens: estimateTokens(text),
-        stale: node.stale,
-        budgetExceeded: false,
-      }
+      return reply('module', `<block-modules ${node.id}>\n${modSummaries}\n</block-modules>`, node.stale)
     }
     const modNode = node.kind === 'module' ? node : findAncestorOfKind(node, 'module', view) ?? node
-    const text = modNode.repr.skeleton ?? modNode.name
-    return {
-      indexVersion: view.version,
-      node: node.id,
-      kind: node.kind,
-      resolvedLevel: 'module',
-      text,
-      estimatedTokens: estimateTokens(text),
-      stale: modNode.stale,
-      budgetExceeded: false,
-      ...(modNode.span === undefined ? {} : { span: modNode.span }),
-    }
+    return reply('module', modNode.repr.skeleton ?? modNode.name, modNode.stale, modNode.span)
   }
 
   if (requested === 'symbol') {
-    const text = node.repr.outline ?? renderBlockBoundary(node, view)
-    return {
-      indexVersion: view.version,
-      node: node.id,
-      kind: node.kind,
-      resolvedLevel: 'symbol',
-      text,
-      estimatedTokens: estimateTokens(text),
-      stale: node.kind === 'segment' ? false : node.stale,
-      budgetExceeded: false,
-      ...(node.span === undefined ? {} : { span: node.span }),
-    }
+    return reply(
+      'symbol',
+      node.repr.outline ?? renderBlockBoundary(node, view),
+      node.kind === 'segment' ? false : node.stale,
+      node.span,
+    )
   }
 
-  // `source` (L4) unfold.
   if (node.span === undefined) {
     throw new CanvasError(
       `node "${node.id}" (${node.kind}) has no backing file span; unfold a module, symbol, or segment for source`,
@@ -344,7 +391,7 @@ export async function executeUnfold(
     const guidance = segChildren.length > 0
       ? `Unfolding ${node.id} to source requires ~${String(actualTokens)} tokens, exceeding the single-unfold cap of ${String(spec.maxSourceTokens)}. `
         + `This symbol is partitioned into ${String(segChildren.length)} segments (${segChildren.slice(0, 5).join(', ')}${segChildren.length > 5 ? ', …' : ''}); `
-        + 'unfold a specific segment or pass a narrow `lines` range.'
+        + 'focus a specific segment or pass a narrow `lines` range.'
       : `Unfolding ${node.id} to source requires ~${String(actualTokens)} tokens, exceeding the single-unfold cap of ${String(spec.maxSourceTokens)}. `
         + `Pass an explicit \`lines: [start, end]\` window within L${String(node.span.startLine)}-${String(node.span.endLine)}.`
     return {
@@ -383,7 +430,7 @@ export async function executeUnfold(
 function findAncestorOfKind(
   start: CanvasNode,
   kind: CanvasNode['kind'],
-  view: GraphReadView,
+  view: Pick<GraphReadView, 'getNode'>,
 ): CanvasNode | undefined {
   let current: CanvasNode | undefined = start
   const visited = new Set<CanvasNodeId>()
@@ -395,7 +442,7 @@ function findAncestorOfKind(
   return undefined
 }
 
-function summarizeNeighborAt(node: CanvasNode, at: CanvasTraceLevel, view: GraphReadView): string {
+function summarizeNeighborAt(node: CanvasNode, at: CanvasTraceLevel, view: Pick<GraphReadView, 'getNode'>): string {
   if (at === 'block') {
     const blk = node.kind === 'block' ? node : findAncestorOfKind(node, 'block', view)
     if (blk !== undefined) return nodeFirstLine(blk)
@@ -416,7 +463,7 @@ function summarizeNeighborAt(node: CanvasNode, at: CanvasTraceLevel, view: Graph
  */
 export function executeTrace(
   spec: CanvasTraceSpec,
-  view: GraphReadView,
+  view: Pick<GraphReadView, 'version' | 'getNode' | 'getEdges' | 'getBlockLinks' | 'getHyperedges'>,
   signal?: AbortSignal,
 ): CanvasTraceResult {
   signal?.throwIfAborted()

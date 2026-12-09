@@ -1,71 +1,68 @@
 /**
- * Analyzes headless dsh A/B benchmark runs (`.ndjson` + persisted `session.v4.jsonl.zstd`).
+ * Analyzes headless dsh A–E benchmark runs (`.ndjson` + persisted `session.v4.jsonl.zstd`),
+ * supporting both v2 `plugin:canvas/*` records and `<canvas-map>` runtime context injection.
  *
  * Usage:
- *   corepack pnpm exec tsx docx/canvas-bench/analyze-ab.ts <ndjson1> [<ndjson2> ...]
+ *   pnpm exec tsx docx/canvas-bench/analyze-ab.ts <ndjson1> [<ndjson2> ...]
  */
 
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
 import { zstdDecompressSync } from 'node:zlib'
 import { scanZstdFrames } from '../../packages/session/session-persistence-jsonl/src/zstd.ts'
 
 interface StepUsage {
-  step: number
-  turn: number
-  inputTokens: number
-  outputTokens: number
-  totalTokens: number
-  cacheRead?: number
-  cacheWrite?: number
+  readonly step: number
+  readonly turn: number
+  readonly uncachedInputTokens: number
+  readonly cachedInputTokens: number
+  readonly outputTokens: number
+  readonly totalTokens: number
 }
 
 interface RunSummary {
-  file: string
-  sessionId: string
-  cwd: string
-  completed: boolean
-  reason: string
-  steps: StepUsage[]
-  totalSteps: number
-  peakInputTokens: number
-  cumulativeInputTokens: number
-  cumulativeOutputTokens: number
-  cumulativeTotalTokens: number
-  totalCacheRead: number
-  toolCalls: Record<string, number>
-  systemMessageCount: number
-  step1HasCanvasMap: boolean
-  systemMessagesByteIdentical: boolean
-  compactionPruneCount: number
-  shadowedTokensTotal: number
-  surfaceReplaceCount: number
-  canvasSnapshotCount: number
-  canvasActions: Record<string, number>
-  canvasNoteCount: number
-  editGuardRejects: number
-  readRewrites: number
-  peakCanvasUsedTokens: number
-  finalCanvasUsedTokens: number
-  finalTextPreview: string
+  readonly file: string
+  readonly sessionId: string
+  readonly cwd: string
+  readonly completed: boolean
+  readonly reason: string
+  readonly steps: readonly StepUsage[]
+  readonly totalSteps: number
+  readonly peakContextTokens: number
+  readonly cumulativeUncachedInputTokens: number
+  readonly cumulativeCachedInputTokens: number
+  readonly cumulativeOutputTokens: number
+  readonly cumulativeTotalTokens: number
+  readonly toolCalls: Readonly<Record<string, number>>
+  readonly systemMessageCount: number
+  readonly step1HasCanvasMap: boolean
+  readonly systemMessagesByteIdentical: boolean
+  readonly compactionPruneCount: number
+  readonly shadowedTokensTotal: number
+  readonly surfaceReplaceCount: number
+  readonly canvasSnapshotCount: number
+  readonly canvasActions: Readonly<Record<string, number>>
+  readonly canvasNoteCount: number
+  readonly peakCanvasUsedTokens: number
+  readonly finalCanvasUsedTokens: number
+  readonly finalTextPreview: string
 }
 
 function encodeWorkspaceSlug(cwd: string): string {
-  // Matches dsh session persistence slug: e.g. D:\tmp\bench-indexer -> --D-tmp-bench-indexer--
-  return '--' + cwd.replace(/[:\\/]+/g, '-').replace(/^-+|-+$/g, '') + '--'
+  return `--${cwd.replace(/[:\\/]+/gu, '-').replace(/^-+|-+$/gu, '')}--`
 }
 
 function readSessionEvents(cwd: string, sessionId: string): Array<Record<string, unknown>> {
   const dshHome = process.env.DSH_HOME || join(homedir(), '.dsh')
-  const slug = encodeWorkspaceSlug(cwd)
-  const zstdPath = join(dshHome, 'sessions', slug, sessionId, 'session.v4.jsonl.zstd')
+  const zstdPath = join(dshHome, 'sessions', encodeWorkspaceSlug(cwd), sessionId, 'session.v4.jsonl.zstd')
+  if (!existsSync(zstdPath)) return []
   const compressed = readFileSync(zstdPath)
   const { frames } = scanZstdFrames(compressed)
   const events: Array<Record<string, unknown>> = []
   for (const frame of frames) {
     const chunk = zstdDecompressSync(compressed.subarray(frame.start, frame.end)).toString('utf8')
-    for (const line of chunk.split(/\r?\n/)) {
+    for (const line of chunk.split(/\r?\n/u)) {
       if (line.trim().length > 0) {
         events.push(JSON.parse(line) as Record<string, unknown>)
       }
@@ -76,9 +73,9 @@ function readSessionEvents(cwd: string, sessionId: string): Array<Record<string,
 
 function analyzeRun(ndjsonPath: string): RunSummary {
   const lines = readFileSync(ndjsonPath, 'utf8')
-    .split(/\r?\n/)
-    .filter((l) => l.trim().length > 0)
-    .map((l) => JSON.parse(l) as Record<string, unknown>)
+    .split(/\r?\n/u)
+    .filter(l => l.trim().length > 0)
+    .map(l => JSON.parse(l) as Record<string, unknown>)
 
   let sessionId = ''
   let cwd = ''
@@ -93,14 +90,17 @@ function analyzeRun(ndjsonPath: string): RunSummary {
       cwd = String(row.cwd ?? '')
     } else if (row.type === 'status' && row.phase === 'step_end') {
       const usage = (row.usage ?? {}) as Record<string, unknown>
+      const uncached = Number(usage.inputTokens ?? 0) + Number(usage.cacheWriteTokens ?? 0)
+      const cached = Number(usage.cacheReadTokens ?? usage.cacheReadInputTokens ?? usage.cachedInputTokens ?? 0)
+      const out = Number(usage.outputTokens ?? 0)
+      const total = Number(usage.totalTokens ?? uncached + cached + out)
       steps.push({
         turn: Number(row.turn ?? 1),
         step: Number(row.step ?? steps.length + 1),
-        inputTokens: Number(usage.inputTokens ?? 0),
-        outputTokens: Number(usage.outputTokens ?? 0),
-        totalTokens: Number(usage.totalTokens ?? 0),
-        cacheRead: usage.cacheReadInputTokens !== undefined ? Number(usage.cacheReadInputTokens) : undefined,
-        cacheWrite: usage.cacheCreationInputTokens !== undefined ? Number(usage.cacheCreationInputTokens) : undefined,
+        uncachedInputTokens: uncached,
+        cachedInputTokens: cached,
+        outputTokens: out,
+        totalTokens: total,
       })
     } else if (row.type === 'final') {
       const r = (row.reason ?? {}) as Record<string, unknown>
@@ -110,21 +110,20 @@ function analyzeRun(ndjsonPath: string): RunSummary {
     }
   }
 
-  const events = sessionId && cwd ? readSessionEvents(cwd, sessionId) : []
+  const events = sessionId.length > 0 && cwd.length > 0 ? readSessionEvents(cwd, sessionId) : []
 
   const toolCalls: Record<string, number> = {}
   const canvasActions: Record<string, number> = {}
   const systemTexts: string[] = []
+  let firstStepSawCanvasMap = false
+  let seenFirstStepEnd = false
   let compactionPruneCount = 0
   let shadowedTokensTotal = 0
   let surfaceReplaceCount = 0
   let canvasSnapshotCount = 0
   let canvasNoteCount = 0
-  let editGuardRejects = 0
-  let readRewrites = 0
   let peakCanvasUsedTokens = 0
   let finalCanvasUsedTokens = 0
-  let totalCacheRead = 0
 
   for (const ev of events) {
     const type = String(ev.type ?? '')
@@ -135,31 +134,24 @@ function analyzeRun(ndjsonPath: string): RunSummary {
       surfaceReplaceCount += 1
     }
 
-    if (type === 'system/message') {
-      const msg = (data.message ?? {}) as Record<string, unknown>
-      const content = msg.content
-      const txt = typeof content === 'string' ? content : JSON.stringify(content)
+    if (type === 'step/end') {
+      seenFirstStepEnd = true
+    } else if (type === 'system/message') {
+      const msg = (data.message ?? data) as Record<string, unknown>
+      const txt = JSON.stringify(msg.content ?? '')
       systemTexts.push(txt)
-    } else if (type === 'assistant/message') {
-      const usage = (data.usage ?? (data.message as Record<string, unknown> | undefined)?.usage ?? {}) as Record<string, unknown>
-      const cr = Number(usage.cacheRead ?? usage.cacheReadInputTokens ?? usage.cachedInputTokens ?? 0)
-      if (Number.isFinite(cr) && cr > 0) totalCacheRead += cr
+      if (!seenFirstStepEnd && txt.includes('<canvas-map')) firstStepSawCanvasMap = true
+    } else if (type === 'user/message') {
+      const msg = (data.message ?? data) as Record<string, unknown>
+      const txt = JSON.stringify(msg.content ?? '')
+      if (!seenFirstStepEnd && txt.includes('<canvas-map')) firstStepSawCanvasMap = true
     } else if (type === 'tool/call') {
-      const name = String(data.toolName ?? data.name ?? (data.call as Record<string, unknown> | undefined)?.name ?? 'unknown')
+      const name = String(data.toolName ?? data.name ?? 'unknown')
       toolCalls[name] = (toolCalls[name] ?? 0) + 1
-    } else if (type === 'tool/result') {
-      const msg = (data.message ?? {}) as Record<string, unknown>
-      const content = typeof msg.content === 'string' ? msg.content : JSON.stringify(msg.content ?? '')
-      if (content.includes('Canvas L4 edit guard') || content.includes('CANVAS_EDIT_REQUIRES_SOURCE')) {
-        editGuardRejects += 1
-      }
-      if (content.includes('[canvas-context] Rewrote oversized')) {
-        readRewrites += 1
-      }
     } else if (type === 'compaction/prune') {
       compactionPruneCount += 1
       shadowedTokensTotal += Number(data.shadowedTokenCount ?? 0)
-    } else if (type === 'canvas/snapshot') {
+    } else if (type === 'plugin:canvas/snapshot' || type === 'canvas/snapshot') {
       canvasSnapshotCount += 1
       const action = String(data.action ?? 'unknown')
       canvasActions[action] = (canvasActions[action] ?? 0) + 1
@@ -167,17 +159,17 @@ function analyzeRun(ndjsonPath: string): RunSummary {
       const used = Number(state.usedTokens ?? 0)
       if (used > peakCanvasUsedTokens) peakCanvasUsedTokens = used
       finalCanvasUsedTokens = used
-    } else if (type === 'canvas/note') {
+    } else if (type === 'plugin:canvas/note' || type === 'canvas/note') {
       canvasNoteCount += 1
     }
   }
 
-  const step1HasCanvasMap = systemTexts.length > 0 && systemTexts[0].includes('<canvas-map')
   const systemMessagesByteIdentical =
-    systemTexts.length <= 1 || systemTexts.every((t) => t === systemTexts[0])
+    systemTexts.length <= 1 || systemTexts.every(t => t === systemTexts[0])
 
-  const peakInputTokens = steps.reduce((m, s) => Math.max(m, s.inputTokens), 0)
-  const cumulativeInputTokens = steps.reduce((sum, s) => sum + s.inputTokens, 0)
+  const peakContextTokens = steps.reduce((m, s) => Math.max(m, s.totalTokens), 0)
+  const cumulativeUncachedInputTokens = steps.reduce((sum, s) => sum + s.uncachedInputTokens, 0)
+  const cumulativeCachedInputTokens = steps.reduce((sum, s) => sum + s.cachedInputTokens, 0)
   const cumulativeOutputTokens = steps.reduce((sum, s) => sum + s.outputTokens, 0)
   const cumulativeTotalTokens = steps.reduce((sum, s) => sum + s.totalTokens, 0)
 
@@ -189,14 +181,14 @@ function analyzeRun(ndjsonPath: string): RunSummary {
     reason,
     steps,
     totalSteps: steps.length,
-    peakInputTokens,
-    cumulativeInputTokens,
+    peakContextTokens,
+    cumulativeUncachedInputTokens,
+    cumulativeCachedInputTokens,
     cumulativeOutputTokens,
     cumulativeTotalTokens,
-    totalCacheRead,
     toolCalls,
     systemMessageCount: systemTexts.length,
-    step1HasCanvasMap,
+    step1HasCanvasMap: firstStepSawCanvasMap,
     systemMessagesByteIdentical,
     compactionPruneCount,
     shadowedTokensTotal,
@@ -204,8 +196,6 @@ function analyzeRun(ndjsonPath: string): RunSummary {
     canvasSnapshotCount,
     canvasActions,
     canvasNoteCount,
-    editGuardRejects,
-    readRewrites,
     peakCanvasUsedTokens,
     finalCanvasUsedTokens,
     finalTextPreview: finalText.slice(0, 400),

@@ -1,6 +1,6 @@
 ---
-description: "Opt-in experimental multi-resolution code canvas bundle composing the SQLite indexer, runtime context controller, five navigation tools, and interactive Web sidebar panel."
-kind: "package-reference"
+description: "Opt-in experimental multi-resolution code canvas bundle composing the SQLite/PPR indexer, runtime attention and Epoch context controller, canvas_focus/canvas_note tools, and semantic-zoom Web sidebar panel."
+kind: "package-bundle"
 ---
 
 # @deepseek-ai/dsh-canvas-bundle
@@ -56,26 +56,26 @@ pnpm dsh web --patch packages/experimental/canvas-bundle/cordis.patch.yml
 ## Further Exploration
 
 - [Code canvas subsystem](../../../docs/subsystems/canvas.md) — shared types and generated Cordis API.
-- [`@deepseek-ai/dsh-canvas-context`](../canvas-context/README.md) — runtime projection, soft budget scheduling, and L4 edit guard.
-- [`@deepseek-ai/dsh-client-ui-canvas`](../client-ui-canvas/README.md) — interactive Web right-sidebar panel.
+- [`@deepseek-ai/dsh-canvas-context`](../canvas-context/README.md) — runtime projection, PPR soft attention, and Epoch compaction.
+- [`@deepseek-ai/dsh-client-ui-canvas`](../client-ui-canvas/README.md) — interactive semantic-zoom Web right-sidebar panel.
 
 -----
 
 <a id="model-experience"></a>
 ## Model Experience
 
-Indirectly, through `@deepseek-ai/dsh-canvas-context` (system map, L4 edit guard, output rewriter, and surface compaction) and `@deepseek-ai/dsh-tool-canvas` (five canvas tool schemas and prompt guidance).
+Indirectly, through `@deepseek-ai/dsh-canvas-context` (attention-ranked `<canvas-map>` context assembly and Epoch surface compaction) and `@deepseek-ai/dsh-tool-canvas` (`canvas_focus` and `canvas_note` schemas and static prompt guidance).
 
 #### KV Cache effect
 
-No direct invalidation; the composed plugins own prompt prefix stability and surface replacement behavior.
+No direct invalidation; the composed plugins preserve `systemMessageCount = 1` and batch surface replacements at Epoch boundaries.
 
 ## Known Limitations and Deferred Work
 
 <a id="known-limitations-and-deferred-work"></a>
 
 - **Opt-in experimental composition** — `@deepseek-ai/dsh-canvas-bundle` is excluded from default product profiles and requires explicit selection via `--patch` or the Plugins page.
-- **No bundled LLM summary route** — bottom-up LLM summary refresh in `canvas-indexer` remains inactive until `summaryProvider` and `summaryModel` are explicitly configured.
+- **Session-fallback summary routing** — when no dedicated `summaryProvider` and `summaryModel` are configured on `canvas-indexer`, idle summary synthesis falls back to the active Session's LLM route when `ctx.llm` is mounted.
 
 <a id="dev-note"></a>
 ### Dev Note

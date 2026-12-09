@@ -1,6 +1,6 @@
 ---
-description: "可选实验性多分辨率代码画布组合包，整合 SQLite 索引器、运行时上下文控制器、五项导航工具与交互式 Web 右侧栏面板。"
-kind: "package-reference"
+description: "可选实验性多分辨率代码画布组合包，整合 SQLite/PPR 索引器、运行时注意力与 Epoch 上下文控制器、canvas_focus/canvas_note 工具与语义缩放 Web 右侧栏面板。"
+kind: "package-bundle"
 ---
 
 # @deepseek-ai/dsh-canvas-bundle
@@ -56,26 +56,26 @@ pnpm dsh web --patch packages/experimental/canvas-bundle/cordis.patch.yml
 ## 深入探索
 
 - [代码画布子系统](../../../docs/subsystems/canvas.zh.md)——共享类型与生成的 Cordis API。
-- [`@deepseek-ai/dsh-canvas-context`](../canvas-context/README.zh.md)——运行时投影、软预算调度与 L4 编辑门禁。
-- [`@deepseek-ai/dsh-client-ui-canvas`](../client-ui-canvas/README.zh.md)——交互式 Web 右侧栏面板。
+- [`@deepseek-ai/dsh-canvas-context`](../canvas-context/README.zh.md)——运行时投影、PPR 软注意力与 Epoch 压缩。
+- [`@deepseek-ai/dsh-client-ui-canvas`](../client-ui-canvas/README.zh.md)——交互式语义缩放 Web 右侧栏面板。
 
 -----
 
 <a id="model-experience"></a>
 ## 模型体验
 
-间接，通过 `@deepseek-ai/dsh-canvas-context`（系统地图、L4 编辑门禁、输出改写与表面压缩）与 `@deepseek-ai/dsh-tool-canvas`（五项画布工具 schema 与引导提示）影响模型上下文。
+间接，通过 `@deepseek-ai/dsh-canvas-context`（按注意力排序的 `<canvas-map>` 上下文组装与 Epoch 表面压缩）与 `@deepseek-ai/dsh-tool-canvas`（`canvas_focus` 与 `canvas_note` schema 及静态引导提示）影响模型上下文。
 
 #### KV Cache 影响
 
-无直接失效影响；由所组合的插件负责提示前缀稳定性与表面替换行为。
+无直接失效影响；所组合的插件保持 `systemMessageCount = 1` 并在 Epoch 边界批量执行表面替换。
 
 ## 已知限制与待办工作
 
 <a id="known-limitations-and-deferred-work"></a>
 
 - **按需启用的实验性组合**——`@deepseek-ai/dsh-canvas-bundle` 不包含在默认产品配置中，需通过 `--patch` 或插件页显式启用。
-- **不内置默认 LLM 摘要路由**——`canvas-indexer` 的自底向上 LLM 摘要刷新在显式配置 `summaryProvider` 与 `summaryModel` 之前保持未激活状态。
+- **复用会话回退摘要路由**——未在 `canvas-indexer` 上显式配置 `summaryProvider` 与 `summaryModel` 时，空闲摘要合成会在已挂载 `ctx.llm` 时回退使用当前会话的活动 LLM 路由。
 
 <a id="dev-note"></a>
 ### 开发备注

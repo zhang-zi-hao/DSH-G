@@ -3,8 +3,8 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/experimental/canvas-bundle/README.md
 /:
-  en: f7c84f723d0b888c
-  zh: 42208729635789c2
+  en: a93f558eb87db88d
+  zh: 2792d0e92eac85d6
 /deepseek-ai-dsh-canvas-bundle:
   en: f39991cf67e86642
   zh: 7ff71dc12de5e28b
@@ -21,17 +21,17 @@
   en: f06e0edbe7c32e72
   zh: ae7b104c0481db79
 /deepseek-ai-dsh-canvas-bundle/further-exploration:
-  en: eb396d2d48e67b8c
-  zh: 13efe4fb188158bd
+  en: 96bfe5a4811c8dad
+  zh: b1da40cd4aedd1a9
 /deepseek-ai-dsh-canvas-bundle/model-experience:
-  en: 0df9b15ebac6cfd1
-  zh: a566cf62c72c5937
+  en: 173b280f6a868f85
+  zh: 54d921221dca48ca
 /deepseek-ai-dsh-canvas-bundle/model-experience/kv-cache-effect:
-  en: c0d8137c723447a4
-  zh: af17199ead415f2d
+  en: 417d38b0bf73c4ab
+  zh: 7e522e2c1d90edaa
 /deepseek-ai-dsh-canvas-bundle/known-limitations-and-deferred-work:
-  en: f2ccf687a2f0bb0d
-  zh: e948c2313615ea90
+  en: e500a2aabe3d156f
+  zh: 05957bade72ed41b
 /deepseek-ai-dsh-canvas-bundle/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 3bb0c20c93f16f98

@@ -1,170 +1,138 @@
 /**
- * Schema definitions, execution workflows, and model-facing text formatters for `canvas_search`,
- * `canvas_unfold`, and `canvas_trace`.
+ * Schema definitions and execution workflows for the v2 high-level canvas primitives
+ * (`canvas_focus` and `canvas_note`).
  *
  * @module @deepseek-ai/dsh-tool-canvas/tools
  */
 
 import type { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import type { CanvasNodeId } from '@deepseek-ai/dsh-canvas'
-import { defineTool, ToolArgsError, ToolContextUnavailableError, type ToolDefinition, type ToolRunContext } from '@deepseek-ai/dsh-tools'
+import type { CanvasFocusSeed, CanvasNodeId, CanvasUnfoldLevel } from '@deepseek-ai/dsh-canvas'
+import {
+  defineTool,
+  ToolArgsError,
+  ToolContextUnavailableError,
+  type ToolDefinition,
+  type ToolRunContext,
+} from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-working-directory'
 import {
-  presentFoldCall,
-  presentFoldResult,
-  presentSearchCall,
-  presentSearchResult,
-  presentTraceCall,
-  presentTraceResult,
-  presentUnfoldCall,
-  presentUnfoldResult,
-  presentViewCall,
-  presentViewResult,
-  projectFoldMeta,
-  projectSearchMeta,
-  projectTraceMeta,
-  projectUnfoldMeta,
-  projectViewMeta,
-  type CanvasSearchOutputLike,
+  presentFocusCall,
+  presentFocusResult,
+  presentNoteCall,
+  presentNoteResult,
+  projectFocusMeta,
+  projectNoteMeta,
 } from './presentation.ts'
 
 /** Default cooperative timeout in milliseconds for canvas tool executions. */
 export const DEFAULT_CANVAS_TOOL_TIMEOUT_MS = 30_000
 
-/** Fixed system-prompt guidance teaching multi-resolution canvas navigation. */
+/** Default multi-resolution slice token budget for `canvas_focus`. */
+export const DEFAULT_CANVAS_FOCUS_BUDGET_TOKENS = 3_200
+
+/** Tightened `canvas_focus` slice budget when `<70B` small-model profile is active. */
+export const DEFAULT_CANVAS_SMALL_FOCUS_BUDGET_TOKENS = 1_600
+
+/** Model-size profile mode accepted by `tool-canvas`. */
+export type CanvasToolModelProfile = 'auto' | 'small' | 'standard'
+
+/** Fixed prefix-stable system-prompt guidance teaching v2 multi-resolution canvas navigation. */
 export const CANVAS_TOOL_PROMPT_TEXT =
-  'For indexed source files, prefer canvas_search, canvas_trace, and canvas_unfold over repeated raw read/grep calls so large files do not bloat context. '
-  + 'Start from <canvas-map>, use canvas_search to locate blocks, modules, or symbols by identifier, path, or keywords, and use canvas_unfold to inspect a block boundary (to: "boundary"), module skeleton (to: "module"), symbol control-flow outline (to: "symbol"), or exact numbered source lines (to: "source" with lines: [start, end]). '
-  + 'Summaries and outlines guide navigation only; always unfold target lines to "source" before asserting exact implementation details or editing code, and use canvas_trace to follow call, import, inheritance, or shared-state edges across modules. '
-  + 'After finishing inspection or edits on a node, call canvas_fold(node, note) promptly to release its raw source tokens from context while preserving your verified findings; use canvas_view to inspect the working set, pin critical nodes, or record investigation notes. '
-  + 'For multi-file audits or cross-file refactors, load the bundled `canvas-navigation` skill for the full zoom-in/fold-back workflow.'
+  'Orient from `<canvas-map>` first to identify relevant `blk:*` blocks and dependency edges before issuing broad file searches. '
+  + 'For cross-file exploration, symbol tracing, or unfamiliar subsystems, call `canvas_focus` to retrieve focal L4 source lines together with connected L3/L2/L1 structural context in one step; batch independent `canvas_focus` queries in parallel when spanning multiple areas. '
+  + 'Use `read` (with `offset`/`limit` on large files), `grep`, `edit`, and shell tools directly whenever you already know the target path or command. '
+  + 'Always inspect target L4 source lines (via `canvas_focus` or `read`) before asserting exact implementation details, and call `canvas_note` to anchor verified cross-module invariants so they survive context compaction.'
 
-const NODE_KINDS = ['block', 'module', 'class', 'function', 'segment'] as const
-const SEARCH_MODES = ['symbol', 'lexical', 'hybrid'] as const
-const UNFOLD_LEVELS = ['block', 'boundary', 'module', 'symbol', 'source'] as const
-const TRACE_EDGES = ['calls', 'imports', 'inherits', 'dataflow', 'tests', 'hyper'] as const
-const TRACE_DIRS = ['in', 'out', 'both'] as const
-const TRACE_LEVELS = ['block', 'module', 'symbol'] as const
-
-const SEARCH_OUTPUT_SCHEMA = {
+const FOCUS_OUTPUT_SCHEMA = {
   type: 'object',
   additionalProperties: false,
   properties: {
     indexVersion: { type: 'integer', required: true },
-    total: { type: 'integer', required: true },
+    query: { type: 'string', required: true },
+    usedTokens: { type: 'integer', required: true },
+    budgetTokens: { type: 'integer', required: true },
     truncated: { type: 'boolean', required: true },
-    hits: {
+    text: { type: 'string', required: true },
+    items: {
       type: 'array',
       required: true,
       items: {
         type: 'object',
         additionalProperties: false,
         properties: {
-          id: { type: 'string', required: true },
+          node: { type: 'string', required: true },
           kind: { type: 'string', required: true },
-          score: { type: 'number', required: true },
-          why: { type: 'string', required: true },
-          preview: { type: 'string', required: true },
-          path: { type: 'string' },
-          lines: { type: 'array', items: { type: 'integer' } },
-        },
-      },
-    },
-  },
-} as const
-
-const UNFOLD_OUTPUT_SCHEMA = {
-  type: 'object',
-  additionalProperties: false,
-  properties: {
-    indexVersion: { type: 'integer', required: true },
-    node: { type: 'string', required: true },
-    kind: { type: 'string', required: true },
-    resolvedLevel: { type: 'string', required: true },
-    text: { type: 'string', required: true },
-    estimatedTokens: { type: 'integer', required: true },
-    stale: { type: 'boolean', required: true },
-    budgetExceeded: { type: 'boolean', required: true },
-    span: {
-      type: 'object',
-      additionalProperties: false,
-      properties: {
-        path: { type: 'string', required: true },
-        startLine: { type: 'integer', required: true },
-        endLine: { type: 'integer', required: true },
-      },
-    },
-    totalFileLines: { type: 'integer' },
-    suggestedSegments: { type: 'array', items: { type: 'string' } },
-  },
-} as const
-
-const TRACE_OUTPUT_SCHEMA = {
-  type: 'object',
-  additionalProperties: false,
-  properties: {
-    indexVersion: { type: 'integer', required: true },
-    root: { type: 'string', required: true },
-    text: { type: 'string', required: true },
-    truncated: { type: 'boolean', required: true },
-    neighbors: {
-      type: 'array',
-      required: true,
-      items: {
-        type: 'object',
-        additionalProperties: false,
-        properties: {
-          id: { type: 'string', required: true },
-          kind: { type: 'string', required: true },
-          hop: { type: 'integer', required: true },
-          summary: { type: 'string', required: true },
+          resolvedLevel: { type: 'string', required: true },
+          attention: { type: 'number', required: true },
+          estimatedTokens: { type: 'integer', required: true },
           path: { type: 'string' },
           startLine: { type: 'integer' },
         },
       },
     },
-    edges: {
-      type: 'array',
-      required: true,
-      items: {
-        type: 'object',
-        additionalProperties: false,
-        properties: {
-          from: { type: 'string', required: true },
-          to: { type: 'string', required: true },
-          type: { type: 'string', required: true },
-          weight: { type: 'integer', required: true },
-        },
-      },
-    },
-    hyperedges: {
-      type: 'array',
-      required: true,
-      items: {
-        type: 'object',
-        additionalProperties: false,
-        properties: {
-          id: { type: 'string', required: true },
-          label: { type: 'string', required: true },
-          resource: { type: 'string', required: true },
-          members: {
-            type: 'array',
-            required: true,
-            items: {
-              type: 'object',
-              additionalProperties: false,
-              properties: {
-                node: { type: 'string', required: true },
-                role: { type: 'string', required: true },
-              },
-            },
-          },
-        },
-      },
-    },
   },
 } as const
+
+const NOTE_OUTPUT_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    noteId: { type: 'string', required: true },
+    node: { type: 'string' },
+    contentHash: { type: 'string' },
+    pinned: { type: 'boolean' },
+    usedTokens: { type: 'integer', required: true },
+    budgetTokens: { type: 'integer', required: true },
+    text: { type: 'string', required: true },
+  },
+} as const
+
+/** Options controlling `canvas_focus` and `canvas_note` execution. */
+export interface CanvasToolOptions {
+  readonly timeoutMs: number
+  readonly defaultBudgetTokens: number
+  readonly smallBudgetTokens?: number
+  readonly maxFocusLevel: CanvasUnfoldLevel
+  readonly modelProfile?: CanvasToolModelProfile
+  readonly modelParameterCountB?: number
+  readonly defaultWorkspaceRoot?: string
+}
+
+const COMPACT_MODEL_RE = /(?:^|[^a-z0-9])(?:mini|small|lite|nano|flash|compact|tiny)(?:$|[^a-z0-9])/iu
+const PARAM_SIZE_RE = /(?:(\d+)x)?(\d+(?:\.\d+)?)b(?=$|[^a-z0-9])/giu
+
+function readAgentModelId(
+  agent: {
+    readonly model?: { current(): { readonly model: string } | undefined }
+    readonly options?: { readonly model?: string }
+  } | undefined,
+): string | undefined {
+  return agent?.model?.current()?.model ?? agent?.options?.model
+}
+
+function isSmallModelActive(options: {
+  readonly modelProfile?: CanvasToolModelProfile
+  readonly modelParameterCountB?: number
+}, modelId?: string): boolean {
+  const mode = options.modelProfile ?? 'auto'
+  if (mode === 'small') return true
+  if (mode === 'standard') return false
+  if (options.modelParameterCountB !== undefined && Number.isFinite(options.modelParameterCountB) && options.modelParameterCountB > 0) {
+    return options.modelParameterCountB < 70
+  }
+  if (modelId === undefined || modelId.length === 0) return false
+  let minSizeB: number | undefined
+  for (const match of modelId.matchAll(PARAM_SIZE_RE)) {
+    const base = Number.parseFloat(match[2] as string)
+    if (!Number.isFinite(base) || base <= 0) continue
+    const mult = match[1] === undefined ? 1 : Number.parseFloat(match[1])
+    const total = base * mult
+    if (minSizeB === undefined || total < minSizeB) minSizeB = total
+  }
+  if (minSizeB !== undefined) return minSizeB < 70
+  return COMPACT_MODEL_RE.test(modelId)
+}
 
 function resolveCallerWorkspace(ctx: Context, exec: ToolRunContext, fallbackWorkspaceRoot?: string): string {
   const wd = ctx.get('workingDirectory')
@@ -175,352 +143,6 @@ function resolveCallerWorkspace(ctx: Context, exec: ToolRunContext, fallbackWork
   if (wd !== undefined) return wd.defaultDirectory
   throw new ToolContextUnavailableError('canvas tools require an active Session working directory')
 }
-
-/**
- * Format a {@link CanvasSearchResult} into compact model-facing text.
- * @param query - trimmed query string.
- * @param value - canonical search output.
- * @returns rendered plain-text listing.
- */
-export function formatCanvasSearchOutput(query: string, value: CanvasSearchOutputLike): string {
-  if (value.hits.length === 0) {
-    return `No canvas nodes matched "${query}" (index v=${String(value.indexVersion)}).`
-  }
-  const header = value.truncated
-    ? `<canvas-search v=${String(value.indexVersion)} shown=${String(value.hits.length)} total=${String(value.total)} truncated=true>`
-    : `<canvas-search v=${String(value.indexVersion)} hits=${String(value.hits.length)}>`
-  const lines = [header]
-  for (const hit of value.hits) {
-    lines.push(`  [${hit.id}] (${hit.kind}, score=${String(hit.score)}) [${hit.why}] ${hit.preview}`)
-  }
-  if (value.truncated) {
-    lines.push('  (Result set capped; narrow `query`, `within`, or `kinds` to inspect specific subtrees.)')
-  }
-  lines.push('</canvas-search>')
-  return lines.join('\n')
-}
-
-/**
- * Build the `canvas_search` tool definition.
- * @param ctx - plugin context carrying `canvas` and `workingDirectory`.
- * @param options - timeout and optional fallback workspace root.
- * @returns registered `ToolDefinition`.
- */
-export function createCanvasSearchTool(
-  ctx: Context,
-  options: { readonly timeoutMs: number; readonly defaultWorkspaceRoot?: string },
-): ToolDefinition {
-  return defineTool({
-    name: 'canvas_search',
-    description:
-      'Search the workspace multi-resolution code canvas by symbol identifier, file path, or lexical keywords. '
-      + 'Returns stable node IDs (`blk:*`, `mod:*`, `sym:*`, `seg:*`) and one-line previews without dumping raw files.',
-    parameters: {
-      query: {
-        type: 'string',
-        required: true,
-        description: 'Non-empty symbol name, path fragment, or search keywords.',
-      },
-      kinds: {
-        type: 'array',
-        items: { type: 'string', enum: NODE_KINDS },
-        description: 'Optional node kind filter (`block`, `module`, `class`, `function`, `segment`).',
-      },
-      within: {
-        type: 'string',
-        description: 'Optional ancestor node ID (`blk:*`, `mod:*`, `sym:*`) restricting matches to its subtree.',
-      },
-      limit: {
-        type: 'integer',
-        description: 'Maximum hits to return (clamped to the deployment maximum).',
-      },
-      mode: {
-        type: 'string',
-        enum: SEARCH_MODES,
-        description: 'Retrieval mode (`symbol`, `lexical`, or `hybrid`; defaults to `hybrid`).',
-      },
-    },
-    output: {
-      schema: SEARCH_OUTPUT_SCHEMA,
-      render: (args, value) => [{
-        type: 'text',
-        text: formatCanvasSearchOutput(args.query.trim(), value),
-      }],
-      presentationMeta: (_args, value) => projectSearchMeta(value),
-    },
-    timeoutMs: options.timeoutMs,
-    isConcurrencySafe: () => true,
-    presentCall: presentSearchCall,
-    presentResult: presentSearchResult,
-    async execute(args, exec) {
-      const query = args.query.trim()
-      if (query.length === 0) {
-        throw new ToolArgsError(['canvas_search: `query` must be a non-empty string'])
-      }
-      if (args.limit !== undefined && args.limit < 1) {
-        throw new ToolArgsError(['canvas_search: `limit` must be a positive integer'])
-      }
-      const workspaceRoot = resolveCallerWorkspace(ctx, exec, options.defaultWorkspaceRoot)
-      const spec = ctx.canvas.resolveSearch({
-        workspaceRoot,
-        query,
-        ...(args.kinds === undefined ? {} : { kinds: args.kinds }),
-        ...(args.within === undefined || args.within.trim().length === 0
-          ? {}
-          : { within: brandString<CanvasNodeId>(args.within.trim()) }),
-        ...(args.limit === undefined ? {} : { limit: args.limit }),
-        ...(args.mode === undefined ? {} : { mode: args.mode }),
-      })
-      const result = await ctx.canvas.search(spec, exec.signal)
-      return {
-        indexVersion: result.indexVersion,
-        total: result.total,
-        truncated: result.truncated,
-        hits: result.hits.map(h => ({
-          id: String(h.id),
-          kind: h.kind,
-          score: h.score,
-          why: h.why,
-          preview: h.preview,
-          ...(h.path === undefined ? {} : { path: h.path }),
-          ...(h.lines === undefined ? {} : { lines: [...h.lines] }),
-        })),
-      }
-    },
-  })
-}
-
-/**
- * Build the `canvas_unfold` tool definition.
- * @param ctx - plugin context carrying `canvas` and `workingDirectory`.
- * @param options - timeout and optional fallback workspace root.
- * @returns registered `ToolDefinition`.
- */
-export function createCanvasUnfoldTool(
-  ctx: Context,
-  options: { readonly timeoutMs: number; readonly defaultWorkspaceRoot?: string },
-): ToolDefinition {
-  return defineTool({
-    name: 'canvas_unfold',
-    description:
-      'Unfold a code canvas node (`blk:*`, `mod:*`, `sym:*`, `seg:*`) to a chosen detail level: '
-      + '`boundary` (cross-block interface symbols), `block` (ETM contract), `module` (file signature skeleton), '
-      + '`symbol` (control-flow outline), or `source` (live numbered disk lines, optionally narrowed with `lines: [start, end]`).',
-    parameters: {
-      node: {
-        type: 'string',
-        required: true,
-        description: 'Target canvas node ID (`blk:*`, `mod:*`, `sym:*`, or `seg:*`).',
-      },
-      to: {
-        type: 'string',
-        enum: UNFOLD_LEVELS,
-        description: 'Detail level (`block`, `boundary`, `module`, `symbol`, or `source`). Omit for the node kind default.',
-      },
-      lines: {
-        type: 'array',
-        items: { type: 'integer' },
-        description: 'Optional inclusive 1-based `[startLine, endLine]` window when unfolding to `source`.',
-      },
-      reason: {
-        type: 'string',
-        required: true,
-        description: 'Concise explanation of why this node and detail level are needed now.',
-      },
-    },
-    output: {
-      schema: UNFOLD_OUTPUT_SCHEMA,
-      render: (_args, value) => [{ type: 'text', text: value.text }],
-      presentationMeta: (_args, value) => projectUnfoldMeta(value),
-    },
-    timeoutMs: options.timeoutMs,
-    isConcurrencySafe: () => true,
-    presentCall: presentUnfoldCall,
-    presentResult: presentUnfoldResult,
-    async execute(args, exec) {
-      const node = args.node.trim()
-      const reason = args.reason.trim()
-      if (node.length === 0) {
-        throw new ToolArgsError(['canvas_unfold: `node` must be a non-empty canvas node ID'])
-      }
-      if (reason.length === 0) {
-        throw new ToolArgsError(['canvas_unfold: `reason` must be a non-empty string'])
-      }
-      let lineTuple: readonly [number, number] | undefined
-      if (args.lines !== undefined) {
-        if (args.lines.length !== 2 || args.lines[0] === undefined || args.lines[1] === undefined) {
-          throw new ToolArgsError(['canvas_unfold: `lines` must contain exactly two integers `[startLine, endLine]`'])
-        }
-        if (args.lines[0] < 1 || args.lines[1] < args.lines[0]) {
-          throw new ToolArgsError(['canvas_unfold: `lines` must satisfy `1 <= startLine <= endLine`'])
-        }
-        lineTuple = [args.lines[0], args.lines[1]]
-      }
-
-      const workspaceRoot = resolveCallerWorkspace(ctx, exec, options.defaultWorkspaceRoot)
-      const spec = ctx.canvas.resolveUnfold({
-        workspaceRoot,
-        node: brandString<CanvasNodeId>(node),
-        reason,
-        ...(args.to === undefined ? {} : { to: args.to }),
-        ...(lineTuple === undefined ? {} : { lines: lineTuple }),
-      })
-      const result = await ctx.canvas.unfold(spec, exec.signal)
-      const canvasContext = ctx.get('canvasContext')
-      if (canvasContext !== undefined && exec.agent?.session !== undefined) {
-        // The `tool/result` carrying this payload is committed only after `execute` returns, so record
-        // the call identifier; the context resolves it against the surface when compaction is needed.
-        canvasContext.recordUnfold(exec.agent.session, {
-          workspaceRoot,
-          result,
-          reason,
-          callId: String(exec.callId),
-        })
-      }
-      return {
-        indexVersion: result.indexVersion,
-        node: String(result.node),
-        kind: result.kind,
-        resolvedLevel: result.resolvedLevel,
-        text: result.text,
-        estimatedTokens: result.estimatedTokens,
-        stale: result.stale,
-        budgetExceeded: result.budgetExceeded,
-        ...(result.span === undefined ? {} : { span: result.span }),
-        ...(result.totalFileLines === undefined ? {} : { totalFileLines: result.totalFileLines }),
-        ...(result.suggestedSegments === undefined
-          ? {}
-          : { suggestedSegments: result.suggestedSegments.map(String) }),
-      }
-    },
-  })
-}
-
-/**
- * Build the `canvas_trace` tool definition.
- * @param ctx - plugin context carrying `canvas` and `workingDirectory`.
- * @param options - timeout and optional fallback workspace root.
- * @returns registered `ToolDefinition`.
- */
-export function createCanvasTraceTool(
-  ctx: Context,
-  options: { readonly timeoutMs: number; readonly defaultWorkspaceRoot?: string },
-): ToolDefinition {
-  return defineTool({
-    name: 'canvas_trace',
-    description:
-      'Traverse 1 to 3 hops of `calls`, `imports`, `inherits`, `dataflow`, or shared-resource `hyper` edges around '
-      + 'a canvas node and return compact neighbor contracts or signatures without mutating session view state.',
-    parameters: {
-      node: {
-        type: 'string',
-        required: true,
-        description: 'Origin canvas node ID (`blk:*`, `mod:*`, or `sym:*`).',
-      },
-      edge: {
-        type: 'string',
-        enum: TRACE_EDGES,
-        description: 'Optional relationship filter (`calls`, `imports`, `inherits`, `dataflow`, `tests`, or `hyper`).',
-      },
-      dir: {
-        type: 'string',
-        enum: TRACE_DIRS,
-        description: 'Traversal direction (`in`, `out`, or `both`; defaults to `both`).',
-      },
-      hops: {
-        type: 'integer',
-        description: 'Maximum hop distance (`1` to `3`, defaults to `1`).',
-      },
-      at: {
-        type: 'string',
-        enum: TRACE_LEVELS,
-        description: 'Summary detail level for reached neighbors (`block`, `module`, or `symbol`; defaults to `symbol`).',
-      },
-    },
-    output: {
-      schema: TRACE_OUTPUT_SCHEMA,
-      render: (_args, value) => [{ type: 'text', text: value.text }],
-      presentationMeta: (_args, value) => projectTraceMeta(value),
-    },
-    timeoutMs: options.timeoutMs,
-    isConcurrencySafe: () => true,
-    presentCall: presentTraceCall,
-    presentResult: presentTraceResult,
-    async execute(args, exec) {
-      const node = args.node.trim()
-      if (node.length === 0) {
-        throw new ToolArgsError(['canvas_trace: `node` must be a non-empty canvas node ID'])
-      }
-      if (args.hops !== undefined && (args.hops < 1 || args.hops > 3)) {
-        throw new ToolArgsError(['canvas_trace: `hops` must be an integer between 1 and 3'])
-      }
-      const workspaceRoot = resolveCallerWorkspace(ctx, exec, options.defaultWorkspaceRoot)
-      const spec = ctx.canvas.resolveTrace({
-        workspaceRoot,
-        node: brandString<CanvasNodeId>(node),
-        ...(args.edge === undefined ? {} : { edge: args.edge }),
-        ...(args.dir === undefined ? {} : { dir: args.dir }),
-        ...(args.hops === undefined ? {} : { hops: args.hops }),
-        ...(args.at === undefined ? {} : { at: args.at }),
-      })
-      const result = await ctx.canvas.trace(spec, exec.signal)
-      return {
-        indexVersion: result.indexVersion,
-        root: String(result.root),
-        text: result.text,
-        truncated: result.truncated,
-        neighbors: result.neighbors.map(nb => ({
-          id: String(nb.id),
-          kind: nb.kind,
-          hop: nb.hop,
-          summary: nb.summary,
-          ...(nb.path === undefined ? {} : { path: nb.path }),
-          ...(nb.startLine === undefined ? {} : { startLine: nb.startLine }),
-        })),
-        edges: result.edges.map(e => ({
-          from: String(e.from),
-          to: String(e.to),
-          type: e.type,
-          weight: e.weight,
-        })),
-        hyperedges: result.hyperedges.map(he => ({
-          id: String(he.id),
-          label: he.label,
-          resource: he.resource,
-          members: he.members.map(m => ({ node: String(m.node), role: m.role })),
-        })),
-      }
-    },
-  })
-}
-
-const FOLD_OUTPUT_SCHEMA = {
-  type: 'object',
-  additionalProperties: false,
-  properties: {
-    node: { type: 'string', required: true },
-    to: { type: 'string', required: true },
-    reclaimedTokens: { type: 'integer', required: true },
-    replacedSeqs: { type: 'array', required: true, items: { type: 'integer' } },
-    usedTokens: { type: 'integer', required: true },
-    budgetTokens: { type: 'integer', required: true },
-    text: { type: 'string', required: true },
-  },
-} as const
-
-const VIEW_ACTIONS = ['inspect', 'pin', 'unpin', 'note'] as const
-
-const VIEW_OUTPUT_SCHEMA = {
-  type: 'object',
-  additionalProperties: false,
-  properties: {
-    action: { type: 'string', required: true },
-    usedTokens: { type: 'integer', required: true },
-    budgetTokens: { type: 'integer', required: true },
-    entryCount: { type: 'integer', required: true },
-    text: { type: 'string', required: true },
-  },
-} as const
 
 function requireCanvasSessionContext(ctx: Context, exec: ToolRunContext, toolName: string) {
   const canvasContext = ctx.get('canvasContext')
@@ -536,142 +158,220 @@ function requireCanvasSessionContext(ctx: Context, exec: ToolRunContext, toolNam
   return { canvasContext, session }
 }
 
+function parseExplicitNodeSeed(query: string): readonly CanvasFocusSeed[] | undefined {
+  if (
+    query.startsWith('blk:')
+    || query.startsWith('mod:')
+    || query.startsWith('sym:')
+    || query.startsWith('seg:')
+  ) {
+    return [{ node: brandString<CanvasNodeId>(query), weight: 2.0 }]
+  }
+  return undefined
+}
+
 /**
- * Build the `canvas_fold` tool definition.
+ * Build the `canvas_focus` single-step multi-resolution retrieval tool definition.
  * @param ctx - plugin context carrying `canvas`, `workingDirectory`, and optional `canvasContext`.
- * @param options - timeout and optional fallback workspace root.
+ * @param options - timeout, default slice budget, maximum detail level, and fallback workspace root.
  * @returns registered `ToolDefinition`.
  */
-export function createCanvasFoldTool(
-  ctx: Context,
-  options: { readonly timeoutMs: number; readonly defaultWorkspaceRoot?: string },
-): ToolDefinition {
+export function createCanvasFocusTool(ctx: Context, options: CanvasToolOptions): ToolDefinition {
+  const compactSchema = options.modelProfile === 'small'
   return defineTool({
-    name: 'canvas_fold',
-    description:
-      'Collapse an opened canvas node back to a coarser detail level or the system map, reclaiming working-set '
-      + 'tokens and optionally recording a durable investigation note.',
+    name: 'canvas_focus',
+    description: compactSchema
+      ? 'Retrieve a multi-resolution code slice (L4 source + L3/L2/L1 context) for a symbol, path, or query.'
+      : 'Assemble a multi-resolution working slice for a symbol, file path, error diagnostic, or architectural query '
+        + 'in one step using Personalized PageRank over the workspace code graph. Returns L4 source lines for top focal '
+        + 'matches together with L3/L2/L1 structural context for connected callers, callees, and modules.',
     parameters: {
-      node: {
+      query: {
         type: 'string',
         required: true,
-        description: 'Opened canvas node ID to fold (`blk:*`, `mod:*`, `sym:*`, or `seg:*@k`).',
+        ...(compactSchema ? {} : { description: 'Non-empty symbol identifier, file path, error diagnostic, node ID, or architectural concept.' }),
       },
-      to: {
-        type: 'string',
-        enum: UNFOLD_LEVELS,
-        description: 'Optional coarser detail level (`block`, `boundary`, `module`, `symbol`, or `source`). Omit to remove back to the system map.',
+      hops: {
+        type: 'integer',
+        ...(compactSchema ? {} : { description: 'Dependency neighborhood radius (`1` to `3`, defaults to `2`).' }),
       },
-      note: {
-        type: 'string',
-        description: 'Optional durable investigation note to retain after folding.',
+      budgetTokens: {
+        type: 'integer',
+        ...(compactSchema ? {} : { description: 'Token budget for the returned multi-resolution slice (defaults to deployment budget).' }),
+      },
+      lines: {
+        type: 'array',
+        items: { type: 'integer' },
+        ...(compactSchema ? {} : { description: 'Optional inclusive 1-based `[startLine, endLine]` window for focal source inspection.' }),
       },
     },
     output: {
-      schema: FOLD_OUTPUT_SCHEMA,
+      schema: FOCUS_OUTPUT_SCHEMA,
       render: (_args, value) => [{ type: 'text', text: value.text }],
-      presentationMeta: (_args, value) => projectFoldMeta(value),
+      presentationMeta: (_args, value) => projectFocusMeta(value),
     },
     timeoutMs: options.timeoutMs,
-    presentCall: presentFoldCall,
-    presentResult: presentFoldResult,
+    isConcurrencySafe: () => true,
+    presentCall: presentFocusCall,
+    presentResult: presentFocusResult,
     async execute(args, exec) {
-      const node = args.node.trim()
-      if (node.length === 0) {
-        throw new ToolArgsError(['canvas_fold: `node` must be a non-empty canvas node ID'])
+      const query = args.query.trim()
+      if (query.length === 0) {
+        throw new ToolArgsError(['canvas_focus: `query` must be a non-empty string'])
       }
-      const { canvasContext, session } = requireCanvasSessionContext(ctx, exec, 'canvas_fold')
+      if (args.hops !== undefined && (args.hops < 1 || args.hops > 3)) {
+        throw new ToolArgsError(['canvas_focus: `hops` must be an integer between 1 and 3'])
+      }
+      if (args.budgetTokens !== undefined && args.budgetTokens < 100) {
+        throw new ToolArgsError(['canvas_focus: `budgetTokens` must be at least 100'])
+      }
+      let lineTuple: readonly [number, number] | undefined
+      if (args.lines !== undefined) {
+        if (args.lines.length !== 2 || args.lines[0] === undefined || args.lines[1] === undefined) {
+          throw new ToolArgsError(['canvas_focus: `lines` must contain exactly two integers `[startLine, endLine]`'])
+        }
+        if (args.lines[0] < 1 || args.lines[1] < args.lines[0]) {
+          throw new ToolArgsError(['canvas_focus: `lines` must satisfy `1 <= startLine <= endLine`'])
+        }
+        lineTuple = [args.lines[0], args.lines[1]]
+      }
+
       const workspaceRoot = resolveCallerWorkspace(ctx, exec, options.defaultWorkspaceRoot)
-      const outcome = await canvasContext.fold(session, {
+      const explicitSeeds = parseExplicitNodeSeed(query)
+      const activeModelId = readAgentModelId(exec.agent)
+      const smallActive = isSmallModelActive(options, activeModelId)
+      const defaultBudget = smallActive
+        ? Math.min(options.smallBudgetTokens ?? DEFAULT_CANVAS_SMALL_FOCUS_BUDGET_TOKENS, options.defaultBudgetTokens)
+        : options.defaultBudgetTokens
+      const spec = ctx.canvas.resolveFocus({
         workspaceRoot,
-        node: brandString<CanvasNodeId>(node),
-        ...(args.to === undefined ? {} : { to: args.to }),
-        ...(args.note === undefined ? {} : { note: args.note }),
-        author: 'agent',
+        query,
+        budgetTokens: args.budgetTokens ?? defaultBudget,
+        maxLevel: options.maxFocusLevel,
+        ...(args.hops === undefined ? {} : { hops: args.hops }),
+        ...(explicitSeeds === undefined ? {} : { seeds: explicitSeeds }),
+        ...(lineTuple === undefined ? {} : { lines: lineTuple }),
       })
-      const target = args.to ?? 'map'
-      const text = `Folded ${node} -> ${target} (reclaimed ~${String(outcome.reclaimedTokens)} tok; working set ${String(outcome.state.usedTokens)}/${String(outcome.state.budgetTokens)} tok).`
+      const result = await ctx.canvas.focus(spec, exec.signal)
+      const canvasContext = ctx.get('canvasContext')
+      if (canvasContext !== undefined && exec.agent?.session !== undefined) {
+        canvasContext.recordFocus(exec.agent.session, {
+          workspaceRoot,
+          result,
+          callId: String(exec.callId),
+        })
+      }
+
       return {
-        node,
-        to: target,
-        reclaimedTokens: outcome.reclaimedTokens,
-        replacedSeqs: outcome.replacedSeqs.map(Number),
-        usedTokens: outcome.state.usedTokens,
-        budgetTokens: outcome.state.budgetTokens,
-        text,
+        indexVersion: result.indexVersion,
+        query: result.query,
+        usedTokens: result.estimatedTokens,
+        budgetTokens: spec.budgetTokens,
+        truncated: result.truncated,
+        text: result.text,
+        items: result.items.map(item => ({
+          node: String(item.node),
+          kind: item.kind,
+          resolvedLevel: item.level,
+          attention: item.attention,
+          estimatedTokens: item.estimatedTokens,
+          ...(item.span === undefined
+            ? {}
+            : { path: item.span.path, startLine: item.span.startLine }),
+        })),
       }
     },
   })
 }
 
 /**
- * Build the `canvas_view` tool definition.
- * @param ctx - plugin context carrying optional `canvasContext`.
- * @param options - timeout configuration.
+ * Build the `canvas_note` durable hash-anchored note and node-pin tool definition.
+ * @param ctx - plugin context carrying `canvas`, `workingDirectory`, and `canvasContext`.
+ * @param options - timeout and optional fallback workspace root.
  * @returns registered `ToolDefinition`.
  */
-export function createCanvasViewTool(
+export function createCanvasNoteTool(
   ctx: Context,
-  options: { readonly timeoutMs: number },
+  options: {
+    readonly timeoutMs: number
+    readonly modelProfile?: CanvasToolModelProfile
+    readonly defaultWorkspaceRoot?: string
+  },
 ): ToolDefinition {
+  const compactSchema = options.modelProfile === 'small'
   return defineTool({
-    name: 'canvas_view',
-    description:
-      'Inspect the current multi-resolution canvas working set, pin or unpin an opened node against budget eviction, '
-      + 'or record a durable investigation note.',
+    name: 'canvas_note',
+    description: compactSchema
+      ? 'Save a hash-anchored canvas note or pin/unpin a node across compaction.'
+      : 'Record a durable hash-anchored architectural note or pin/unpin a canvas node so verified invariants '
+        + 'and cross-module contracts survive Epoch context compaction.',
     parameters: {
-      action: {
+      text: {
         type: 'string',
-        enum: VIEW_ACTIONS,
-        description: 'Operation to perform (`inspect`, `pin`, `unpin`, or `note`; defaults to `inspect`).',
+        required: true,
+        ...(compactSchema ? {} : { description: 'Concise verified invariant, interface contract, or investigation finding.' }),
       },
       node: {
         type: 'string',
-        description: 'Target canvas node ID (required for `pin` and `unpin`; optional anchor for `note`).',
+        ...(compactSchema ? {} : { description: 'Optional canvas node ID (`blk:*`, `mod:*`, `sym:*`) to anchor the note to its current AST hash.' }),
       },
-      note: {
-        type: 'string',
-        description: 'Investigation note text (required for `note`).',
+      pin: {
+        type: 'boolean',
+        ...(compactSchema ? {} : { description: 'Optional pin flag (`true` to protect `node` from coarsening, `false` to release protection).' }),
       },
     },
     output: {
-      schema: VIEW_OUTPUT_SCHEMA,
+      schema: NOTE_OUTPUT_SCHEMA,
       render: (_args, value) => [{ type: 'text', text: value.text }],
-      presentationMeta: (_args, value) => projectViewMeta(value),
+      presentationMeta: (_args, value) => projectNoteMeta(value),
     },
     timeoutMs: options.timeoutMs,
-    isConcurrencySafe: args => args.action === undefined || args.action === 'inspect',
-    presentCall: presentViewCall,
-    presentResult: presentViewResult,
-    execute(args, exec) {
-      const action = args.action ?? 'inspect'
-      const { canvasContext, session } = requireCanvasSessionContext(ctx, exec, 'canvas_view')
-      if (action === 'pin' || action === 'unpin') {
-        const node = args.node?.trim() ?? ''
-        if (node.length === 0) {
-          throw new ToolArgsError([`canvas_view: \`node\` is required when action is "${action}"`])
-        }
-        canvasContext.setPinned(session, brandString<CanvasNodeId>(node), action === 'pin')
-      } else if (action === 'note') {
-        const note = args.note?.trim() ?? ''
-        if (note.length === 0) {
-          throw new ToolArgsError(['canvas_view: `note` must be non-empty when action is "note"'])
-        }
-        const node = args.node?.trim()
-        canvasContext.addNote(session, {
-          text: note,
-          author: 'agent',
-          ...(node === undefined || node.length === 0 ? {} : { node: brandString<CanvasNodeId>(node) }),
-        })
+    presentCall: presentNoteCall,
+    presentResult: presentNoteResult,
+    async execute(args, exec) {
+      const text = args.text.trim()
+      if (text.length === 0) {
+        throw new ToolArgsError(['canvas_note: `text` must be a non-empty string'])
       }
-      const view = canvasContext.getView(session)
-      return Promise.resolve({
-        action,
+      const rawNode = args.node?.trim() ?? ''
+      if (args.pin !== undefined && rawNode.length === 0) {
+        throw new ToolArgsError(['canvas_note: `node` is required when `pin` is specified'])
+      }
+      const { canvasContext, session } = requireCanvasSessionContext(ctx, exec, 'canvas_note')
+      let nodeId: CanvasNodeId | undefined
+      let contentHash: string | undefined
+      if (rawNode.length > 0) {
+        nodeId = brandString<CanvasNodeId>(rawNode)
+        const workspaceRoot = resolveCallerWorkspace(ctx, exec, options.defaultWorkspaceRoot)
+        const snap = await ctx.canvas.getNode(workspaceRoot, nodeId, exec.signal)
+        contentHash = snap?.subtreeHash
+        if (args.pin !== undefined) {
+          canvasContext.setPinned(session, nodeId, args.pin)
+        }
+      }
+      const view = canvasContext.addNote(session, {
+        text,
+        author: 'agent',
+        ...(nodeId === undefined ? {} : { node: nodeId }),
+        ...(contentHash === undefined ? {} : { contentHash }),
+      })
+      const latestSeq = view.notes.reduce((_, item) => item.seq, 0)
+      const noteId = `note:${String(latestSeq)}`
+      const anchorLabel = nodeId === undefined
+        ? 'session'
+        : `${String(nodeId)}${contentHash === undefined ? '' : ` (hash=${contentHash.slice(0, 8)})`}`
+      const pinSuffix = args.pin === undefined ? '' : (args.pin ? ' [pinned]' : ' [unpinned]')
+      const summary = `Recorded ${noteId} on ${anchorLabel}${pinSuffix}: ${text}`
+
+      return {
+        noteId,
+        ...(nodeId === undefined ? {} : { node: String(nodeId) }),
+        ...(contentHash === undefined ? {} : { contentHash }),
+        ...(args.pin === undefined ? {} : { pinned: args.pin }),
         usedTokens: view.usedTokens,
         budgetTokens: view.budgetTokens,
-        entryCount: Object.keys(view.entries).length,
-        text: canvasContext.formatView(session),
-      })
+        text: summary,
+      }
     },
   })
 }

@@ -3,8 +3,23 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write README.md
 /deepseek-harness:
-  en: f68c4f080ce55ff2
-  zh: 88a76d7f7f0b260e
+  en: b78f123d571c6f0f
+  zh: e20c745cd6d8f559
+/deepseek-harness/benchmarks:
+  en: 66b07a5809ebd8c5
+  zh: 546dcc6937bc19af
+/deepseek-harness/benchmarks/end-to-end-coding-evaluations:
+  en: a2a5326c45367f31
+  zh: bf45d138e13132e1
+/deepseek-harness/benchmarks/hot-kernel-offline-cache-gates:
+  en: 0c22519dfcb9f627
+  zh: 1c88a27cc985e599
+/deepseek-harness/how-it-works:
+  en: 83304783c4bb75bd
+  zh: 02d92c9a79bbc412
+/deepseek-harness/architecture-packages:
+  en: 8196634cee4dcccb
+  zh: ade23b7eb1eb79cc
 /deepseek-harness/developer-preview:
   en: 4ef4d8a71ac143f0
   zh: 1bfc3149ba8e5543
@@ -15,8 +30,14 @@
   en: e22005cd42e6cbad
   zh: 0f536f4208df1d60
 /deepseek-harness/run/run-from-source:
-  en: 819e3f7c144d0d64
-  zh: de815f040975dba7
+  en: f95df53b06ae0629
+  zh: 674dee0446babf14
+/deepseek-harness/verification-and-benchmarks:
+  en: c1abbfc5e37a903d
+  zh: 1dd1fb47deb5337b
+/deepseek-harness/persistence-and-boundaries:
+  en: 2e382ec11665dfd2
+  zh: aa6ffbefd16f5cc4
 /deepseek-harness/community-and-support:
   en: 20acf6451fdc869b
   zh: d06246dd019ecef7

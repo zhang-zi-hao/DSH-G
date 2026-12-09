@@ -14,6 +14,7 @@ import { parseTypeScriptFile } from '../src/backends/typescript.ts'
 import { compactSingleLine, estimateTokens, splitSourceLines, splitSymbolSegments } from '../src/facts.ts'
 import { buildCanvasGraph } from '../src/graph-builder.ts'
 import { executeTrace, executeUnfold, renderSystemMap } from '../src/render.ts'
+import { buildPprCsrGraph, computeGraphAttention } from '../src/ppr.ts'
 import { extractDocCommentBefore, extractLeadingModuleComment, findMatchingBrace, maskCommentsAndStrings } from '../src/scanner.ts'
 import { CANVAS_SQLITE_APPLICATION_ID, SqliteCanvasStore } from '../src/sqlite-store.ts'
 
@@ -1950,5 +1951,140 @@ describe('@deepseek-ai/dsh-canvas-indexer SQLite store, service lifecycle, and s
     await writeFile(join(ws, 'pkgB/src/book.ts'), bookV1, 'utf8')
     await ctx.canvas.updatePaths(ws, ['pkgB/src/book.ts'])
     expect(await hyperOf(ctx)).toHaveLength(1)
+  })
+
+  it('exercises CSR nested rollups, bounded large cohorts, store reopening, isolated queries, and consumer drain leases', async () => {
+    const modId = brandString<CanvasNodeId>('mod:a.ts')
+    const blkId = brandString<CanvasNodeId>('blk:core')
+    const clsId = brandString<CanvasNodeId>('sym:a.ts#Outer')
+    const nestedFnId = brandString<CanvasNodeId>('sym:a.ts#Outer.inner')
+    const topFnId = brandString<CanvasNodeId>('sym:a.ts#topFn')
+    const synthNodes = [
+      { id: brandString<CanvasNodeId>('sys:'), kind: 'system' as const, level: 0 as const, name: 'sys', parent: null, members: [blkId], repr: {}, tokens: {}, contentHash: 's', subtreeHash: 's', stale: false, notes: [] },
+      { id: blkId, kind: 'block' as const, level: 1 as const, name: 'core', parent: brandString<CanvasNodeId>('sys:'), members: [modId], repr: {}, tokens: {}, contentHash: 'b', subtreeHash: 'b', stale: false, notes: [] },
+      { id: modId, kind: 'module' as const, level: 2 as const, name: 'a.ts', parent: blkId, members: [clsId, topFnId], repr: {}, tokens: {}, contentHash: 'm', subtreeHash: 'm', stale: false, notes: [] },
+      { id: clsId, kind: 'class' as const, level: 3 as const, name: 'Outer', parent: modId, members: [nestedFnId], repr: {}, tokens: {}, contentHash: 'c', subtreeHash: 'c', stale: false, notes: [] },
+      { id: nestedFnId, kind: 'function' as const, level: 3 as const, name: 'Outer.inner', parent: clsId, members: [], repr: {}, tokens: {}, contentHash: 'n', subtreeHash: 'n', stale: false, notes: [] },
+      { id: topFnId, kind: 'function' as const, level: 3 as const, name: 'topFn', parent: modId, members: [], repr: {}, tokens: {}, contentHash: 't', subtreeHash: 't', stale: false, notes: [] },
+    ]
+    const csr = buildPprCsrGraph(
+      synthNodes,
+      [{ from: nestedFnId, to: topFnId, type: 'calls', weight: 1 }],
+      [{ members: [{ node: nestedFnId }, { node: brandString<CanvasNodeId>('sym:missing') }] }],
+    )
+    const pprAttn = computeGraphAttention(
+      {
+        version: 1,
+        getPprCsr: () => csr,
+        getNode: id => synthNodes.find(n => n.id === id),
+        getBlockNodes: () => synthNodes.filter(n => n.kind === 'block'),
+        allNodes: () => synthNodes,
+        allEdges: () => [],
+        getEdges: () => [],
+        getBlockLinks: () => [],
+        getHyperedges: () => [],
+        counts: () => ({ blocks: 1, modules: 1, symbols: 3 }),
+        search: () => ({ indexVersion: 1, hits: [], truncated: false, total: 0 }),
+      },
+      '/ws',
+      [{ node: nestedFnId, weight: 1 }],
+    )
+    expect(pprAttn[clsId]).toBeGreaterThan(0)
+    expect(pprAttn[topFnId]).toBeGreaterThan(0)
+
+    const ws = await createTempWorkspace()
+    const storeDir = await createTempWorkspace()
+    const files: Record<string, string> = {
+      'tsconfig.json': '{"compilerOptions":{}}',
+      'pkgA/package.json': '{"name":"pkg-a"}',
+      'pkgA/src/shared.ts': 'export function shared(): number { return 1 }\n',
+      'pkgA/src/lonely.ts': 'export const LONELY = 1\n',
+      'ignored/sub.ts': 'export const SKIP = 1\n',
+      'node_modules/vendor.ts': 'export const V = 1\n',
+    }
+    for (let i = 0; i < 14; i += 1) {
+      files[`pkgA/src/m${String(i)}.ts`] = `import { shared } from "./shared.ts"\nexport function f${String(i)}(): number { return shared() }\n`
+    }
+    for (let i = 0; i < 12; i += 1) {
+      files[`pkgA/src/u${String(i)}.ts`] = `export const UNRELATED_${String(i)} = ${String(i)}\n`
+    }
+    await writeWorkspaceFiles(ws, files)
+
+    const ctx = new Context()
+    const fiber = await ctx.plugin(CanvasIndexerService, {
+      storeDir,
+      ignore: ['ignored/sub.ts'],
+      maxFileBytes: 1024,
+      flatClusterMinModules: 2,
+      clusterThreshold: 5,
+      minBlockSymbols: 1,
+    })
+    let disposed = false
+    try {
+      await ctx.canvas.ensureIndexed(ws)
+
+      const lonelyId = brandString<CanvasNodeId>('mod:pkgA/src/lonely.ts')
+      const sharedId = brandString<CanvasNodeId>('mod:pkgA/src/shared.ts')
+      const ghostId = brandString<CanvasNodeId>('mod:pkgA/src/ghost.ts')
+      expect(await ctx.canvas.getEdges(ws, ghostId, { dir: 'in' })).toEqual([])
+      expect(await ctx.canvas.getEdges(ws, ghostId, { dir: 'out' })).toEqual([])
+      expect(await ctx.canvas.getEdges(ws, ghostId)).toEqual([])
+      expect(await ctx.canvas.distance(ws, lonelyId, sharedId, 1)).toBe(Infinity)
+      expect(await ctx.canvas.distance(ws, ghostId, sharedId, 3)).toBe(Infinity)
+      expect((await ctx.canvas.distancesFrom(ws, [lonelyId], [sharedId], 1)).get(sharedId)).toBe(Infinity)
+      expect((await ctx.canvas.search(ctx.canvas.resolveSearch({ workspaceRoot: ws, query: 'shared', within: ghostId }))).hits).toEqual([])
+
+      await ctx.canvas.setSummary(ws, sharedId, 'uniqueledgerterm summary')
+      expect((await ctx.canvas.search(ctx.canvas.resolveSearch({ workspaceRoot: ws, query: 'uniqueledgerterm' }))).hits.length).toBeGreaterThan(0)
+
+      const wsDrive = /^[A-Z]:/u.test(ws) ? `${ws[0]!.toLowerCase()}${ws.slice(1)}` : ws
+      const dupReport = await ctx.canvas.updatePaths(wsDrive, [
+        'pkgA/src/m0.ts',
+        './pkgA/src/m0.ts',
+        'ignored/sub.ts',
+        'node_modules/vendor.ts',
+      ])
+      expect(dupReport.parsedFiles).toBe(0)
+
+      await writeFile(join(ws, 'pkgA/src/m0.ts'), `${'a'.repeat(1200)}\n`, 'utf8')
+      const bigReport = await ctx.canvas.updatePaths(ws, ['pkgA/src/m0.ts'])
+      expect(bigReport.invalidatedFiles).toBe(1)
+
+      let releaseFinished = false
+      const release = ctx.canvas.retainConsumer()
+      const disposePromise = Promise.resolve(fiber.dispose()).then(() => { releaseFinished = true })
+      await Promise.resolve()
+      await Promise.resolve()
+      expect(releaseFinished).toBe(false)
+      release()
+      release()
+      await disposePromise
+      disposed = true
+      expect(releaseFinished).toBe(true)
+
+      const dbPath = join(
+        [...(await (await import('node:fs/promises')).readdir(storeDir, { withFileTypes: true })).filter(d => d.isDirectory()).map(d => join(storeDir, d.name))][0]!,
+        'canvas.db',
+      )
+      const reopened = new SqliteCanvasStore(ws, dbPath)
+      try {
+        const meta = reopened.loadWorkspaceMetadata()
+        expect(meta.packageRoots).toContain('pkgA')
+        expect(meta.manifests.has('tsconfig.json')).toBe(true)
+        expect(reopened.allNodes().length).toBeGreaterThan(0)
+        expect(reopened.allEdges().length).toBeGreaterThan(0)
+        const lonelyStored = reopened.loadStoredFiles().get('pkgA/src/lonely.ts')!
+        const reopened2 = new SqliteCanvasStore(ws, dbPath)
+        try {
+          reopened2.refreshFileMetadata([lonelyStored])
+        } finally {
+          reopened2.close()
+        }
+      } finally {
+        reopened.close()
+      }
+    } finally {
+      if (!disposed) await fiber.dispose()
+    }
   })
 })

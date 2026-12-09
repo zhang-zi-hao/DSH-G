@@ -2,45 +2,66 @@
 
 English | [中文](README.zh.md)
 
-DeepSeek Harness (`dsh`) is an open-source agent harness developed by [DeepSeek AI](https://deepseek.com).
+DeepSeek Harness (`dsh`) is an open-source, all-plugin agent harness developed by [DeepSeek AI](https://deepseek.com) on top of [Cordis](https://github.com/cordiverse/cordis) ([_A Programming Paradigm for Spatiotemporal Composability_](https://arxiv.org/abs/2608.25512)).
 
-It is built on an **everything-is-a-plugin** architecture and powered by [Cordis](https://github.com/cordiverse/cordis), whose design is described in [_A Programming Paradigm for Spatiotemporal Composability_](https://arxiv.org/abs/2608.25512).
+This repository extends `dsh` with the **Multi-Resolution Code Canvas (`dsh-canvas` / DSH-G)** plugin stack (`packages/experimental/*canvas*`), replacing flat sliding-window transcripts with a hierarchical code graph (`L0`–`L4`), Personalized PageRank soft attention, KV-cache-preserving Epoch coarsening, deterministic post-edit verification, counterfactual policy replay, and bidirectional human co-pilot steering.
 
 Documentation: [https://deepseek-harness.github.io/deepseek-harness/](https://deepseek-harness.github.io/deepseek-harness/)
 
-## Multi-Resolution Code Canvas (`dsh-canvas` / DSH-G)
+## Benchmarks
 
-This repository extends DeepSeek Harness with an experimental **Multi-Resolution Code Canvas** plugin stack (`packages/experimental/*canvas*`) designed for long-horizon codebase comprehension and cross-file editing under bounded context budgets.
+### End-to-end coding evaluations
 
-### Architecture & Packages
+Evaluated on identical repository snapshots and grading suites (`vitest` assertions) under `deepseek-v4.1-flash-sg`, comparing native `dsh` against `dsh` with [`@deepseek-ai/dsh-canvas-bundle`](packages/experimental/canvas-bundle/README.md):
+
+| Benchmark | Metric | Native `dsh` | `dsh` + Code Canvas | Delta |
+| --- | --- | ---: | ---: | ---: |
+| 47-package cross-package refactor & audit (282 TS files) | Objective assertions | 7/7 | 7/7 | — |
+| 47-package cross-package refactor & audit | Steps / Wall time | 29 / 140.97 s | **21 / 64.32 s** | **-27.6% / -54.4%** |
+| 47-package cross-package refactor & audit | Uncached input / Total tokens | 115.8K / 2.20M | **67.4K / 1.14M** | **-41.8% / -48.0%** |
+| 402-package 5-round evolution (`>80K` context, 7,267 files) | Hidden `vitest` assertions | 24/25 (96%) | **25/25 (100%)** | **+4.0 pt** |
+| 402-package 5-round evolution | Peak context window | 505.1K | **320.4K** | **-36.6%** |
+| 402-package 5-round evolution | Total tokens / Wall time | 86.59M / 47.5 m | **59.13M / 43.5 m** | **-31.7% / -8.4%** |
+| 402-package 5-round evolution | Round 5 cross-subsystem latency | 842.3 s | **618.2 s** | **-26.6%** |
+
+### Hot-kernel & offline cache gates
+
+Measured locally on Node.js (`win32`, `warmup=10`, `iterations=60`) via [`bench-hotkernels.mjs`](docx/canvas-bench/bench-hotkernels.mjs) and [`benchmark-prompt-cache.ts`](docx/canvas-bench/benchmark-prompt-cache.ts):
+
+| Suite / Kernel | What it measures | Result |
+| --- | --- | --- |
+| `ppr` (`computeAttention`) | CSR `Float64Array` Personalized PageRank spreading activation | **0.12 ms** median |
+| `codingChecks` | Prompt command extraction & post-edit receipt invalidation | **0.09 ms** median |
+| `trajectory` | Incremental `CanvasTrajectory` accumulation | **0.13 ms** median |
+| `replayOptimizer` | Counterfactual Epoch policy replay & zero-regression verdict | **0.22 ms** median |
+| `enforceBudget` | KV-cache-amortized Epoch coarsening planner | **0.30 ms** median |
+| `layout` | Dense typed-array Sugiyama DAG barycenter layout | **0.30 ms** median |
+| `projectChecks` | Zero-subprocess workspace manifest & lockfile check discovery | **0.35 ms** median |
+| Prompt cache gate (offline) | Foreground follow-up hit rate vs background summary hit rate | **94.8%** vs **8.6%** (5/5 invariants) |
+
+## How it works
+
+- **Multi-resolution code graph (`L0`–`L4`) and static `project_checks`**: Indexes TypeScript/TSX/JS, Python, Go, Rust, C/C++, and `CMakeLists.txt` into a hierarchical graph (`sys:` → `blk:*` → `mod:*` → `sym:*` → `seg:*@k`) stored in `node:sqlite` WAL + FTS5. Static manifest inspection discovers test/build commands and lockfile conflicts with zero subprocesses and attaches verified `checks` directly to `L1` block contracts.
+- **Query-conditioned PPR soft attention**: Automatically harvests seeds from user prompts, goals/todos, native `read`/`edit`/`write` calls, and shell stack traces, computing continuous graph attention $a_t(v) \in [0, 1]$ without blocking native editing workflows. [`canvas_focus`](packages/experimental/tool-canvas/README.md) assembles an `L4`→`L1` frustum slice in one call.
+- **KV-cache-preserving Epoch coarsening**: Keeps static `systemPrompt.section` byte-identical (`systemMessageCount = 1`), routes dynamic `<canvas-map>` through `systemPrompt.context` with hysteresis, scales `epochTriggerTokens` adaptively to model context windows (128K/256K vs 1M), and uses `selectAmortizedSurfaceCut` to coarsen cold `L4` source to `L2`/`L1` skeletons only when net savings amortize suffix recomputation.
+- **Hash-anchored memory and Merkle `~stale` tracking**: [`canvas_note`](packages/experimental/tool-canvas/README.md) anchors architectural invariants to node `subtreeHash` values so they survive long-horizon compaction; any underlying file edit flips `stale: true` instead of silently serving outdated summaries.
+- **Deterministic post-edit verification and evidence-gated recovery**: Extracts explicitly requested verification commands (excluding negative, example, or metacharacter clauses) and invalidates prior passing shell receipts whenever a subsequent edit or non-readonly shell command runs. Cross-task edit recovery tracks typed-only outcomes (`missing_anchor` / `ambiguous_anchor`), activates advice only after independent controlled wins, and auto-retires on counterexamples.
+- **Offline counterfactual replay and training flywheel**: Incrementally exports `CanvasTrajectory` and replays candidate Epoch policies against recorded logs (`session.v4.jsonl.zstd` or JSONL), promoting a candidate only with zero historical regressions.
+- **Small-model (`<70B`) harness profile and dual-clock watchdog**: Automatically detects compact/local models (`modelProfile: 'auto' | 'small' | 'standard'`), deterministically strips verbose prose from model-facing JSON schemas while keeping full host validation, tightens focus budgets, and guards background summary refreshes with a semantic JSON progress watchdog that ignores gateway keepalive whitespace.
+- **Interactive Web Code Canvas**: [`@deepseek-ai/dsh-client-ui-canvas`](packages/experimental/client-ui-canvas/README.md) renders a semantic-zoom Sugiyama DAG with live attention heatmaps, `~stale` and `checks` badges, and race-free bidirectional human co-pilot steering (`Focus` / `Pin` / `Fold` / `Note`) across 8 locales.
+
+## Architecture & Packages
 
 | Package | Role | Key Capabilities |
-|---|---|---|
-| [`@deepseek-ai/dsh-canvas`](packages/experimental/canvas/README.md) | Service Definition | Branded `CanvasNodeId` / `CanvasHyperedgeId`, 5-level LOD (`sys:` → `blk:*` → `mod:*` → `sym:*` → `seg:*@k`), `canvas/snapshot` & `canvas/note` session events, `canvasView` projection contract, `CanvasTrajectory` types |
-| [`@deepseek-ai/dsh-canvas-indexer`](packages/experimental/canvas-indexer/README.md) | Service Provider | 5 language families (**TypeScript/TSX/JS, Python, Go, Rust, C/C++**), deterministic `blk:*` partitioning, optional `ctx.lsp` call enrichment, `node:sqlite` WAL + FTS5 incremental diff store under `$DSH_HOME/cache/canvas/`, Merkle `subtreeHash` / `~stale` propagation, bottom-up L1→L0 LLM summary refresh |
-| [`@deepseek-ai/dsh-canvas-context`](packages/experimental/canvas-context/README.md) | Runtime Policy Engine | Prefix-stable `<canvas-map>` (`interpolate: false`), `SurfaceOp.replace` + `compaction/prune` shadow-price recycling, low-frequency batch eviction (`evictCooldownSteps: 6`, `90% → 50%` hysteresis) to preserve provider KV cache, L4 edit guard with windowed `read` coverage, Native + PTC (`tools/ptc-dispatch-log`) oversized output rewriting |
-| [`@deepseek-ai/dsh-tool-canvas`](packages/experimental/tool-canvas/README.md) | Model Tools & Skill | 5 orthogonal tools (`canvas_search`, `canvas_unfold`, `canvas_fold`, `canvas_trace`, `canvas_view`) with pure Host presenters + bundled `canvas-navigation` Skill |
-| [`@deepseek-ai/dsh-client-ui-canvas`](packages/experimental/client-ui-canvas/README.md) | Web Sidebar Panel | Host Typert Remote (`ctx.canvasPanel`) + right-sidebar `code-canvas` tab with live `canvasView` projection subscription, L0/L1 SVG block topology, unfold/fold/pin/note controls, and 8-locale UI copy |
-| [`@deepseek-ai/dsh-canvas-bundle`](packages/experimental/canvas-bundle/README.md) | Opt-in Bundle | One-click experimental bundle (`cordis.patch.yml`) composing all 4 runtime & UI plugins with zero coupling to default profiles |
+| --- | --- | --- |
+| [`@deepseek-ai/dsh-canvas`](packages/experimental/canvas/README.md) | Service Definition | Branded `CanvasNodeId` / `CanvasHyperedgeId`, 5-level LOD, `CanvasProjectCheck` on `CanvasBlockContract`, zero-core-intrusion `plugin:canvas/*` records, `canvasView` projection, `CanvasTrajectory` types |
+| [`@deepseek-ai/dsh-canvas-indexer`](packages/experimental/canvas-indexer/README.md) | Service Provider | 5 language families + `CMakeLists.txt`, cross-package & cross-root resolution, weighted modularity clustering, zero-subprocess `project-checks`, CSR `Float64Array` PPR, `node:sqlite` WAL + FTS5, session-routed L1→L0 summaries |
+| [`@deepseek-ai/dsh-canvas-context`](packages/experimental/canvas-context/README.md) | Runtime Policy Engine | `<canvas-map>` hysteresis injection, PPR seed harvesting, adaptive Epoch compaction, `coding-checks` post-edit invalidation, `replay-optimizer`, typed-only `recovery-rules`, `<70B` `model-profile`, `progress-watchdog` |
+| [`@deepseek-ai/dsh-tool-canvas`](packages/experimental/tool-canvas/README.md) | Model Tools & Skill | `canvas_focus` and `canvas_note` primitives with small-model schema compaction, pure Host presenters, and bundled `canvas-navigation` Skill |
+| [`@deepseek-ai/dsh-client-ui-canvas`](packages/experimental/client-ui-canvas/README.md) | Web Sidebar Panel | Host Typert Remote (`ctx.canvasPanel`), dense typed-array Sugiyama DAG, semantic-zoom drill-down, live PPR heatmap, `checks`/`~stale` badges, bidirectional co-pilot steering across 8 locales |
+| [`@deepseek-ai/dsh-canvas-bundle`](packages/experimental/canvas-bundle/README.md) | Opt-in Bundle | Single `cordis.patch.yml` composing all runtime and UI canvas plugins with zero coupling to default profiles |
 
-### Quick Start with Code Canvas
-
-```sh
-pnpm install
-pnpm run build
-
-# Launch Web UI with the interactive Code Canvas sidebar panel
-pnpm dsh web --patch packages/experimental/canvas-bundle/cordis.patch.yml
-
-# Run a headless task with Multi-Resolution Code Canvas enabled
-pnpm dsh --profile headless --patch packages/experimental/canvas-bundle/cordis.patch.yml "Audit and refactor the target module"
-```
-
-### Benchmark Highlights (`workbuddy-ai/deepseek-v4.1-flash-sg`)
-
-- **Medium workspace (`bench-indexer`, 9 TS files / 213 KB)**: Canvas 12K reduced peak context from **89,975 → 41,628 tokens (-53.7%)**, cumulative uncached input from **142,031 → 33,745 tokens (-76.2%)**, and total tokens by **-31.3%** while completing all edits & audits ([ab-report.md](docx/canvas-bench/ab-report.md)).
-- **Large monorepo slice (`dsh-large`, 47 packages / 282 TS files / 55,431 lines / ~609K raw tokens)**: Full **A–E ablation** completed 5/5 tasks; tight-budget Canvas (E) capped peak context at **51,421 tokens (-49.9% vs C, -30.0% vs A)** across 90 steps (98 live prunes, 64.6K tokens reclaimed). Enabling **low-frequency batch eviction + 6-step cooldown** on Variant D cut cumulative total tokens by **-27.9% (2.07M → 1.49M)**, uncached input by **-21.7%**, steps by **-20.8% (48 → 38)**, and peak context to **60,602 tokens** ([large-ae-report.md](docx/canvas-bench/large-ae-report.md)).
-- **Engineering quality**: All 6 canvas packages pass **45/45 tests at 100% Stmts / Branch / Funcs / Lines** V8 coverage, `oxlint` (0 warnings / 0 errors), and full 10-gate `pnpm run build`. See [docs/subsystems/canvas.md](docs/subsystems/canvas.md).
+Subsystem reference: [docs/subsystems/canvas.md](docs/subsystems/canvas.md).
 
 ## Developer preview
 
@@ -62,17 +83,54 @@ The command starts the Web UI at `http://127.0.0.1:3080` by default and opens it
 
 ### Run from source
 
-To run from a repository checkout:
+To run from a repository checkout (with or without Code Canvas):
 
 ```sh
 git clone https://github.com/deepseek-ai/deepseek-harness.git
 cd deepseek-harness
 pnpm install
 pnpm run build
+
+# Standard Web UI
 pnpm dsh web
+
+# Web UI with the interactive Code Canvas sidebar panel
+pnpm dsh web --patch packages/experimental/canvas-bundle/cordis.patch.yml
+
+# Headless task with Multi-Resolution Code Canvas enabled
+pnpm dsh --profile headless --patch packages/experimental/canvas-bundle/cordis.patch.yml "Audit and refactor the target module"
 ```
 
 `pnpm run build` prepares the repository artifacts. `pnpm dsh web` uses those built artifacts without rebuilding.
+
+## Verification and benchmarks
+
+All five active experimental canvas packages enforce 100% per-file V8 statement, branch, function, and line coverage, `oxlint`, strict TypeScript, zero `jscpd` clones, and bilingual documentation checks:
+
+```sh
+# Unit tests with 100% per-file V8 coverage across all canvas packages
+pnpm vitest run --coverage packages/experimental/canvas packages/experimental/canvas-indexer packages/experimental/canvas-context packages/experimental/tool-canvas packages/experimental/client-ui-canvas
+
+# Build, lint, and clone detection
+pnpm run build
+pnpm run lint
+pnpm run duplication
+
+# Offline KV-cache regression gate (no API key required)
+node --import tsx/esm docx/canvas-bench/benchmark-prompt-cache.ts
+
+# Offline counterfactual Epoch policy replay (synthetic corpus or --input <file.zstd|jsonl>)
+node --import tsx/esm docx/canvas-bench/run-counterfactual-replay.ts
+
+# Hot-kernel microbenchmarks
+node docx/canvas-bench/bench-hotkernels.mjs
+```
+
+## Persistence and boundaries
+
+- **Zero core session intrusion**: Canvas snapshots and notes are stored as `plugin:canvas/*` records projected into `canvasView`, keeping default `dsh` sessions and profiles decoupled.
+- **Workspace confinement**: Source reads, incremental path updates, and static `project_checks` resolve canonical `realpath` targets through `isPathOutsideRoot` to reject symlink and parent-directory escapes outside the workspace root while preserving valid in-workspace dotfiles.
+- **Source plane vs artifact plane**: Static checks and unit tests resolve workspace imports to `src/`; built runtime and CLI launches consume `lib/` produced by `pnpm run build`.
 
 ## Community and support
 

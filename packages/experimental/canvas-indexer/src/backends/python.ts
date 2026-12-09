@@ -21,7 +21,7 @@ import {
   type ParsedSharedAccess,
   type ParsedSymbol,
 } from '../facts.ts'
-import { detectSideEffects, type SideEffectRule } from '../scanner.ts'
+import { cleanDocSummaryLine, detectSideEffects, type SideEffectRule } from '../scanner.ts'
 
 const PYTHON_EXTENSIONS = ['py', 'pyi', 'pyw'] as const
 
@@ -183,17 +183,17 @@ function extractTripleQuotedDoc(rawLines: readonly string[], startLineOneBased: 
     const rest = defined(quoteMatch[2])
     const sameLineEnd = rest.indexOf(delim)
     if (sameLineEnd !== -1) {
-      const summary = rest.slice(0, sameLineEnd).trim()
-      return summary.length > 0 ? compactSingleLine(summary, 140) : undefined
+      return cleanDocSummaryLine(rest.slice(0, sameLineEnd))
     }
-    if (rest.trim().length > 0) return compactSingleLine(rest.trim(), 140)
+    const inlineCleaned = cleanDocSummaryLine(rest)
+    if (inlineCleaned !== undefined) return inlineCleaned
     for (let nextLine = lineNum + 1; nextLine <= rawLines.length; nextLine += 1) {
       const bodyLine = defined(rawLines[nextLine - 1]).trim()
       if (bodyLine.includes(delim)) {
-        const before = bodyLine.slice(0, bodyLine.indexOf(delim)).trim()
-        return before.length > 0 ? compactSingleLine(before, 140) : undefined
+        return cleanDocSummaryLine(bodyLine.slice(0, bodyLine.indexOf(delim)))
       }
-      if (bodyLine.length > 0) return compactSingleLine(bodyLine, 140)
+      const cleaned = cleanDocSummaryLine(bodyLine)
+      if (cleaned !== undefined) return cleaned
     }
     return undefined
   }

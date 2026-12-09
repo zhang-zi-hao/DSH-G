@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Provide a human-agent shared multi-resolution code canvas panel in the Web right sidebar (`ctx.sidebarRightTabs`) backed by a Host Typert Remote (`ctx.canvasPanel`). `@deepseek-ai/dsh-client-ui-canvas` renders the Session's L0/L1 block topology SVG, highlights active focus and opened detail levels, exposes one-click unfold, fold, pin/unpin, refresh, and fullscreen actions, and lets collaborators add durable `canvas/note` annotations using locale-owned copy across all eight shipped languages.
+Provide a human-agent shared multi-resolution code canvas panel in the Web right sidebar (`ctx.sidebarRightTabs`) backed by a Host Typert Remote (`ctx.canvasPanel`). `@deepseek-ai/dsh-client-ui-canvas` renders a hierarchical directed weighted Sugiyama DAG with pan/zoom and semantic-zoom drill-down (`sys:` ⇄ `blk:*` ⇄ `mod:*` ⇄ `sym:*`), overlays real-time Personalized PageRank attention heatmaps and `~stale`/`Pinned`/`Focus` badges, and drives race-free bidirectional human co-pilot steering (`agent.inject` and `agent.runMaintenance`) across all eight shipped locales.
 
 ## Table of Contents
 
@@ -44,16 +44,17 @@ Mount `@deepseek-ai/dsh-client-ui-canvas` via `@deepseek-ai/dsh-canvas-bundle` o
 <details>
 <summary>Implementation internals — click to expand</summary>
 
-- **Host Typert Remote (`src/index.ts`).** `CanvasPanelController` exposes `@Remote()` methods (`getSnapshot`, `inspectNode`, `unfoldNode`, `foldNode`, `setPinned`, `addNote`, `refreshIndex`) scoped to each Session's `ctx.workingDirectory`, delegating mutations to `ctx.canvas` and `ctx.canvasContext`.
-- **Browser right-sidebar tab (`src/client/`).** Registers `code-canvas` on `ctx.sidebarRightTabs`, mounts `CanvasTab` into `sidebar.right.pane.tab`, and owns 8-language dictionaries under `canvasPanel`.
+- **Host Typert Remote (`src/index.ts`).** `CanvasPanelController` exposes `@Remote()` methods (`getSnapshot`, `inspectNode`, `focusNode`, `unfoldNode`, `foldNode`, `setPinned`, `addNote`, `refreshIndex`) scoped to each Session's `ctx.workingDirectory`, injecting human steering notices via `agent.inject` and coordinating `foldNode` through `agent.runMaintenance` when idle or `logicalOnly: true` while running.
+- **Browser right-sidebar tab (`src/client/`).** Registers `code-canvas` on `ctx.sidebarRightTabs`, computes Sugiyama hierarchical DAG layers and edge routing in `src/client/layout.ts`, subscribes live to `useProjection('canvasView')`, and owns 8-language dictionaries under `canvasPanel`.
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | `CanvasPanelController` Host Typert Remote (`ctx.canvasPanel`) |
-| [`src/types.ts`](src/types.ts) | Shared Host/Client wire snapshot and node detail types |
+| [`src/index.ts`](src/index.ts) | `CanvasPanelController` Host Typert Remote (`ctx.canvasPanel`) and co-pilot steering |
+| [`src/types.ts`](src/types.ts) | Shared Host/Client wire snapshot, hierarchical DAG, and node detail types |
+| [`src/client/layout.ts`](src/client/layout.ts) | Deterministic Sugiyama hierarchical DAG rank assignment and weighted edge layout |
 | [`src/client/index.ts`](src/client/index.ts) | Browser entry wiring the generated Remote contribution and UI mount |
 | [`src/client/mount.tsx`](src/client/mount.tsx) | Locale, `sidebarRightTabs`, and slot registration |
-| [`src/client/CanvasTab.tsx`](src/client/CanvasTab.tsx) | Interactive block topology SVG, working-set list, node inspector, and note composer |
+| [`src/client/CanvasTab.tsx`](src/client/CanvasTab.tsx) | Pan/zoom Sugiyama DAG viewport, breadcrumbs, PPR heatmap, inspector, and note composer |
 | [`src/client/locales.ts`](src/client/locales.ts) | Typed 8-language copy dictionaries (`canvasPanel`) |
 
 </details>
@@ -64,7 +65,7 @@ Mount `@deepseek-ai/dsh-client-ui-canvas` via `@deepseek-ai/dsh-canvas-bundle` o
 ## Further Exploration
 
 - [Code canvas subsystem](../../../docs/subsystems/canvas.md) — shared types and generated Cordis API.
-- [`@deepseek-ai/dsh-canvas-context`](../canvas-context/README.md) — runtime projection, soft scheduler, and trajectory exporter.
+- [`@deepseek-ai/dsh-canvas-context`](../canvas-context/README.md) — runtime projection, PPR attention, and Epoch compactor.
 - [`@deepseek-ai/dsh-canvas-bundle`](../canvas-bundle/README.md) — optional one-click experimental bundle.
 
 -----
@@ -72,18 +73,18 @@ Mount `@deepseek-ai/dsh-client-ui-canvas` via `@deepseek-ai/dsh-canvas-bundle` o
 <a id="model-experience"></a>
 ## Model Experience
 
-Indirectly, through `ctx.canvasContext` when a human collaborator unfolds, folds, pins, or annotates a node in the panel and appends `canvas/snapshot` or `canvas/note` events to the Session.
+Indirectly, through `ctx.canvasContext` and `agent.inject` when a human collaborator focuses, unfolds, folds, pins, or annotates a node in the panel, appending `plugin:canvas/snapshot` or `plugin:canvas/note` records and queuing a `<canvas-human-steering>` message for the next model turn.
 
 #### KV Cache effect
 
-No direct invalidation; any model-visible changes pass through `ctx.canvasContext`.
+Human focus, pin, and note actions append steering messages at the tail without mutating historical surface prefixes; idle `foldNode` compactions run exclusively inside `agent.runMaintenance`.
 
 ## Known Limitations and Deferred Work
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- **Pull-based snapshot refresh** — the panel refreshes on open and after every user action; automatic live push streams for background agent unfolds are deferred until the panel subscribes to a dedicated `canvasView` stream.
-- **L0/L1 topology focus in SVG** — the embedded SVG renders L1 block cards and inter-block dependencies, while symbol/source detail renders in the inspector pane below.
+- **Scoped DAG node cap** — each `getSnapshot(session, scopeNodeId)` viewport renders up to 80 child nodes at the active scope level to keep SVG interaction responsive on large monorepos; drill into a container node to inspect deeper subtrees.
+- **Logical-only fold while running** — folding a node while the Agent is actively executing updates `canvasView` and queues a steering notice immediately, deferring `SurfaceOp.replace` payload pruning until the next idle or Epoch boundary.
 
 <a id="dev-note"></a>
 ### Dev Note

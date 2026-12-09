@@ -95,12 +95,12 @@ kind: "package-group"
 | [`forge-session`](forge-session/README.zh.md) | 把变更请求绑定到创建、推送或跟踪它们的 Session | `ctx.forgeSession` |
 | [`client-ui-forge`](client-ui-forge/README.zh.md) | 展示 Session 的 Git 检出、worktree 与已绑定 pull request 的 GUI 面板 | `ctx.forgePanel` |
 | [`forge-bundle`](forge-bundle/README.zh.md) | 默认禁用的 pull request 与 worktree 面板组合 | — |
-| [`canvas`](canvas/README.zh.md) | 多分辨率代码画布能力 seam 与共享图数据结构 | `ctx.canvas`、`ctx.canvasContext` |
+| [`canvas`](canvas/README.zh.md) | 多分辨率代码画布能力 seam、PPR 注意力规格与共享图数据结构 | `ctx.canvas`、`ctx.canvasContext` |
 | [`canvas-bundle`](canvas-bundle/README.zh.md) | 可选实验性多分辨率代码画布组合包 | — |
-| [`canvas-context`](canvas-context/README.zh.md) | 运行时会话投影、前缀稳定系统地图、软预算淘汰与 L4 编辑门禁 | `ctx.canvasContext` |
-| [`canvas-indexer`](canvas-indexer/README.zh.md) | 多语言静态代码图索引器与 SQLite FTS5 存储 | `ctx.canvas` |
-| [`client-ui-canvas`](client-ui-canvas/README.zh.md) | 交互式多分辨率代码画布右侧栏面板与宿主 Typert Remote | `ctx.canvasPanel` |
-| [`tool-canvas`](tool-canvas/README.zh.md) | 面向模型的多分辨率代码画布检索、展开、追踪、折叠与视图工具 | `ctx.tools` |
+| [`canvas-context`](canvas-context/README.zh.md) | 基于 `plugin:canvas/*` 的会话投影、注意力驱动 `<canvas-map>` 与 Epoch 批量压缩 | `ctx.canvasContext` |
+| [`canvas-indexer`](canvas-indexer/README.zh.md) | 跨包静态代码图索引器、PPR 扩散计分器与 SQLite FTS5 存储 | `ctx.canvas` |
+| [`client-ui-canvas`](client-ui-canvas/README.zh.md) | 语义缩放 Sugiyama DAG 右侧栏面板、注意力热力图与宿主 Typert Remote | `ctx.canvasPanel` |
+| [`tool-canvas`](tool-canvas/README.zh.md) | 面向模型的 `canvas_focus` 与 `canvas_note` 多分辨率导航工具 | `ctx.tools` |
 
 -----
 

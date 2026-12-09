@@ -28,8 +28,6 @@ export const KNOWN_SESSION_EVENT_TYPES: ReadonlySet<string> = new Set([
   'approval/policy',
   'assistant/attempt',
   'assistant/message',
-  'canvas/note',
-  'canvas/snapshot',
   'command/done',
   'command/run',
   'compaction/end',

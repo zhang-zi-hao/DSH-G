@@ -15,8 +15,17 @@ export { CANVAS_TAB_ID, CANVAS_TAB_KIND, canvasAddress, canvasTabDefinition, par
 export type { CanvasTabParams } from './address.ts'
 export { CanvasTab } from './CanvasTab.tsx'
 export type { CanvasTabActions, CanvasTabProps } from './CanvasTab.tsx'
+export { layoutCanvasGraph } from './layout.ts'
+export type { CanvasDagLayout, PositionedCanvasEdge, PositionedCanvasNode } from './layout.ts'
 export type { CanvasPanelKey } from './locales.ts'
-export type { CanvasPanelBlockSummary, CanvasPanelNodeDetail, CanvasPanelSnapshot } from '../types.ts'
+export type {
+  CanvasPanelBlockSummary,
+  CanvasPanelBreadcrumb,
+  CanvasPanelGraphEdge,
+  CanvasPanelGraphNode,
+  CanvasPanelNodeDetail,
+  CanvasPanelSnapshot,
+} from '../types.ts'
 
 /**
  * Mount the code canvas panel Remote and its right-sidebar tab UI.

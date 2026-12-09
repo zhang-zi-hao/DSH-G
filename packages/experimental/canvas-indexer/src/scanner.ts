@@ -1,6 +1,6 @@
 /**
- * Comment- and literal-masking lexical helpers shared across brace-delimited language backends
- * (Go, Rust, and C/C++), preserving exact byte offsets and 1-based line numbers.
+ * Comment- and literal-masking lexical helpers shared across language backends, preserving exact
+ * byte offsets, 1-based line numbers, and filtering decorative/license comment banners.
  *
  * @module @deepseek-ai/dsh-canvas-indexer/scanner
  */
@@ -10,102 +10,178 @@ import { compactSingleLine, defined, type ParsedCallSite, type ParsedOutlineItem
 /** Brace-delimited language dialect controlling raw-string lexical rules. */
 export type BraceDialect = 'go' | 'rust' | 'cpp'
 
+const LICENSE_BOILERPLATE_RE = new RegExp(
+  `^(?:${[
+    String.raw`copyright\b|\(c\)\s*\d{4}|©\s*\d{4}|all\s+rights\s+reserved\b`,
+    String.raw`spdx-license-identifier\s*:|licensed\s+under\b|permission\s+is\s+hereby\s+granted\b`,
+    String.raw`redistribution\s+and\s+use\b|without\s+warrant(?:y|ies)\s+of\s+any\s+kind\b`,
+    String.raw`(?:apache|mit|bsd|mozilla\s+public|gnu\s+(?:general|lesser)\s+public)\s+license\b`,
+    String.raw`cui(?:\b|\/\/)|unclassified\b|updated\s+by\b|the\s+use,\s+dissemination\s+or\s+disclosure\b`,
+    String.raw`author\s*:|created\s+(?:on|by)\s*:`,
+  ].join('|')})`,
+  'iu',
+)
+
+function isDecorativeBorderLine(raw: string): boolean {
+  const trimmed = raw.trim()
+  return trimmed.length >= 8 && /^[/*#=\-_~<>!|\s]+$/u.test(trimmed)
+}
+
+/**
+ * Normalize one stripped comment line into a clean doc summary sentence, or `undefined` when the
+ * line is purely decorative (`****`, `====`, `----`), a `@tag` directive other than `@brief`, or
+ * legal/copyright boilerplate.
+ * @param raw - raw comment line with outer `//` or `/*` markers removed.
+ * @returns cleaned summary line, or `undefined` when non-descriptive.
+ */
+export function cleanDocSummaryLine(raw: string): string | undefined {
+  let cleaned = raw
+    .trim()
+    .replace(/^[/*#=\-_~<>!|\s]+/u, '')
+    .replace(/[/*#=\-_~<>|\s]+$/u, '')
+    .trim()
+  if (cleaned.length === 0) return undefined
+  if (/^[@\\]brief\s+/iu.test(cleaned)) {
+    cleaned = cleaned.replace(/^[@\\]brief\s+/iu, '').trim()
+  } else if (cleaned.startsWith('@') || cleaned.startsWith('\\')) {
+    return undefined
+  }
+  if (!/[\p{L}\p{N}]/u.test(cleaned)) return undefined
+  if (LICENSE_BOILERPLATE_RE.test(cleaned)) return undefined
+  return compactSingleLine(cleaned, 140)
+}
+
+function emitBlankPreservingNewlines(source: string, start: number, end: number, chunks: string[]): void {
+  let cursor = start
+  while (cursor < end) {
+    const nl = source.indexOf('\n', cursor)
+    if (nl === -1 || nl >= end) {
+      chunks.push(' '.repeat(end - cursor))
+      return
+    }
+    if (nl > cursor) chunks.push(' '.repeat(nl - cursor))
+    chunks.push('\n')
+    cursor = nl + 1
+  }
+}
+
+function isAsciiIdentStart(code: number): boolean {
+  return (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code === 95
+}
+
+function isAsciiIdentPart(code: number): boolean {
+  return isAsciiIdentStart(code) || (code >= 48 && code <= 57)
+}
+
 /**
  * Replace comments and string/character literals with spaces while preserving every `\n` byte.
- * Resulting masked text has identical length, line breaks, and brace/identifier offsets as `source`.
+ * Resulting masked text has identical UTF-16 length, line breaks, and brace/identifier offsets as `source`.
  * @param source - normalized `\n`-delimited source text.
  * @param dialect - raw-string syntax rules to apply.
  * @returns masked source string of identical length.
  */
 export function maskCommentsAndStrings(source: string, dialect: BraceDialect): string {
-  const out = Array.from(source)
-  const len = out.length
+  const len = source.length
+  const chunks: string[] = []
+  let lastFlush = 0
   let i = 0
 
-  const blankRange = (start: number, endExclusive: number): void => {
-    for (let k = start; k < endExclusive && k < len; k += 1) {
-      if (out[k] !== '\n') out[k] = ' '
+  const flushAndBlank = (start: number, end: number, singleLine: boolean): void => {
+    if (start > lastFlush) chunks.push(source.slice(lastFlush, start))
+    if (singleLine) {
+      chunks.push(' '.repeat(end - start))
+    } else {
+      emitBlankPreservingNewlines(source, start, end, chunks)
     }
+    lastFlush = end
   }
 
   while (i < len) {
-    const ch = source[i]
-    const next = source[i + 1]
+    const code = source.charCodeAt(i)
+    const next = i + 1 < len ? source.charCodeAt(i + 1) : 0
 
-    if (ch === '/' && next === '/') {
+    // `//` line comment
+    if (code === 47 && next === 47) {
       const start = i
-      i += 2
-      while (i < len && source[i] !== '\n') i += 1
-      blankRange(start, i)
+      const nl = source.indexOf('\n', i + 2)
+      i = nl === -1 ? len : nl
+      flushAndBlank(start, i, true)
       continue
     }
 
-    if (ch === '/' && next === '*') {
+    // `/* ... */` block comment
+    if (code === 47 && next === 42) {
       const start = i
-      i += 2
-      while (i < len && !(source[i] === '*' && source[i + 1] === '/')) i += 1
-      i = Math.min(len, i + 2)
-      blankRange(start, i)
+      const close = source.indexOf('*/', i + 2)
+      i = close === -1 ? len : close + 2
+      flushAndBlank(start, i, false)
       continue
     }
 
-    if (dialect === 'go' && ch === '`') {
+    // Go raw backtick string
+    if (dialect === 'go' && code === 96) {
       const start = i
-      i += 1
-      while (i < len && source[i] !== '`') i += 1
-      i = Math.min(len, i + 1)
-      blankRange(start, i)
+      const close = source.indexOf('`', i + 1)
+      i = close === -1 ? len : close + 1
+      flushAndBlank(start, i, false)
       continue
     }
 
-    if (dialect === 'rust' && ch === 'r' && (next === '"' || next === '#')) {
+    // Rust raw string `r"..."` or `r#"..."#`
+    if (dialect === 'rust' && code === 114 && (next === 34 || next === 35)) {
       let hashes = 0
       let cursor = i + 1
-      while (cursor < len && source[cursor] === '#') {
+      while (cursor < len && source.charCodeAt(cursor) === 35) {
         hashes += 1
         cursor += 1
       }
-      if (source[cursor] === '"') {
+      if (cursor < len && source.charCodeAt(cursor) === 34) {
         const start = i
         cursor += 1
         const closing = `"${'#'.repeat(hashes)}`
         const found = source.indexOf(closing, cursor)
         i = found === -1 ? len : found + closing.length
-        blankRange(start, i)
+        flushAndBlank(start, i, false)
         continue
       }
     }
 
-    if (dialect === 'cpp' && ch === 'R' && next === '"' && source[i + 2] === '(') {
+    // C++ raw string `R"(...)"`
+    if (dialect === 'cpp' && code === 82 && next === 34 && i + 2 < len && source.charCodeAt(i + 2) === 40) {
       const start = i
       const found = source.indexOf(')"', i + 3)
       i = found === -1 ? len : found + 2
-      blankRange(start, i)
+      flushAndBlank(start, i, false)
       continue
     }
 
-    if (ch === '"' || ch === '\'') {
+    // Quoted string or character literal (`"` = 34, `'` = 39)
+    if (code === 34 || code === 39) {
       // Rust lifetime labels (`'a`, `'static`) start with `'` without a closing `'` after one char.
-      if (dialect === 'rust' && ch === '\'' && /[A-Za-z_]/u.test(next ?? '') && source[i + 2] !== '\'') {
+      if (dialect === 'rust' && code === 39 && isAsciiIdentStart(next) && (i + 2 >= len || source.charCodeAt(i + 2) !== 39)) {
         i += 2
-        while (i < len && /[A-Za-z0-9_]/u.test(source.charAt(i))) i += 1
+        while (i < len && isAsciiIdentPart(source.charCodeAt(i))) i += 1
         continue
       }
-      const quote = ch
+      const quote = code
       const start = i
       i += 1
-      while (i < len && source[i] !== quote && source[i] !== '\n') {
-        i += source[i] === '\\' ? 2 : 1
+      while (i < len) {
+        const cur = source.charCodeAt(i)
+        if (cur === quote || cur === 10) break
+        i += cur === 92 ? 2 : 1
       }
-      if (i < len && source[i] === quote) i += 1
-      blankRange(start, i)
+      if (i < len && source.charCodeAt(i) === quote) i += 1
+      flushAndBlank(start, Math.min(len, i), true)
       continue
     }
 
     i += 1
   }
 
-  return out.join('')
+  if (lastFlush === 0) return source
+  if (lastFlush < len) chunks.push(source.slice(lastFlush))
+  return chunks.join('')
 }
 
 /**
@@ -115,8 +191,10 @@ export function maskCommentsAndStrings(source: string, dialect: BraceDialect): s
  */
 export function buildLineOffsets(source: string): number[] {
   const starts = [0]
-  for (let i = 0; i < source.length; i += 1) {
-    if (source[i] === '\n') starts.push(i + 1)
+  let pos = source.indexOf('\n')
+  while (pos !== -1) {
+    starts.push(pos + 1)
+    pos = source.indexOf('\n', pos + 1)
   }
   return starts
 }
@@ -148,9 +226,9 @@ export function lineAtOffset(lineOffsets: readonly number[], index: number): num
 export function findMatchingBrace(masked: string, openIndex: number): number {
   let depth = 0
   for (let i = openIndex; i < masked.length; i += 1) {
-    const ch = masked[i]
-    if (ch === '{') depth += 1
-    else if (ch === '}') {
+    const code = masked.charCodeAt(i)
+    if (code === 123) depth += 1
+    else if (code === 125) {
       depth -= 1
       if (depth === 0) return i
     }
@@ -159,7 +237,8 @@ export function findMatchingBrace(masked: string, openIndex: number): number {
 }
 
 /**
- * Extract a concise single-line doc summary immediately above 1-based `declLine`.
+ * Extract a concise single-line doc summary immediately above 1-based `declLine`, skipping
+ * decorative separator lines and license boilerplate.
  * @param rawLines - original source lines (0-indexed array).
  * @param declLine - 1-based line of the symbol declaration.
  * @returns first summary sentence/line, or `undefined` when undocumented.
@@ -168,7 +247,6 @@ export function extractDocCommentBefore(rawLines: readonly string[], declLine: n
   let cursor = Math.min(rawLines.length - 1, declLine - 2)
   while (cursor >= 0) {
     const trimmed = defined(rawLines[cursor]).trim()
-    // Skip Rust/C++ attributes immediately preceding the item (`#[...]`, `[[...]]`).
     if (trimmed.startsWith('#[') || trimmed.startsWith('[[')) {
       cursor -= 1
       continue
@@ -183,59 +261,103 @@ export function extractDocCommentBefore(rawLines: readonly string[], declLine: n
     while (cursor >= 0) {
       const candidate = defined(rawLines[cursor]).trim()
       if (!candidate.startsWith('//')) break
-      const cleaned = candidate.replace(/^\/+[!<]?\s?/u, '').trim()
-      if (cleaned.length > 0) docLines.unshift(cleaned)
+      const cleaned = cleanDocSummaryLine(candidate.replace(/^\/+[!<]?\s?/u, ''))
+      if (cleaned !== undefined) docLines.unshift(cleaned)
       cursor -= 1
     }
-    return docLines[0] === undefined ? undefined : compactSingleLine(docLines[0], 140)
+    return docLines[0]
   }
 
   if (line.endsWith('*/')) {
     const blockLines: string[] = []
     while (cursor >= 0) {
       const candidate = defined(rawLines[cursor]).trim()
-      const cleaned = candidate
+      const stripped = candidate
         .replace(/^\/\*+[<*]?\s?/u, '')
         .replace(/\*+\/$/u, '')
         .replace(/^\*\s?/u, '')
-        .trim()
-      if (cleaned.length > 0 && !cleaned.startsWith('@')) blockLines.unshift(cleaned)
+      const cleaned = cleanDocSummaryLine(stripped)
+      if (cleaned !== undefined) blockLines.unshift(cleaned)
       if (candidate.startsWith('/*')) break
       cursor -= 1
     }
-    return blockLines[0] === undefined ? undefined : compactSingleLine(blockLines[0], 140)
+    return blockLines[0]
   }
 
   return undefined
 }
 
 /**
- * Extract top-level file header comment from leading `//` or `/* ... *\/` comments.
+ * Extract top-level file header summary from leading `//` or `/* ... *\/` comments while skipping
+ * decorative asterisk/dash borders and legal/copyright banners.
  * @param rawLines - original source lines.
- * @returns first summary line of the leading module comment, when present.
+ * @returns first genuine descriptive line of the leading module comment, when present.
  */
 export function extractLeadingModuleComment(rawLines: readonly string[]): string | undefined {
+  const limit = Math.min(rawLines.length, 48)
   let idx = 0
-  while (idx < rawLines.length && defined(rawLines[idx]).trim().length === 0) idx += 1
-  if (idx >= rawLines.length) return undefined
-  const first = defined(rawLines[idx]).trim()
-  if (first.startsWith('//')) {
-    const cleaned = first.replace(/^\/+[!<]?\s?/u, '').trim()
-    return cleaned.length > 0 ? compactSingleLine(cleaned, 140) : undefined
-  }
-  if (first.startsWith('/*')) {
-    for (let k = idx; k < Math.min(rawLines.length, idx + 12); k += 1) {
-      const rawLine = defined(rawLines[k])
-      const cleaned = rawLine
-        .trim()
-        .replace(/^\/\*+[<*]?\s?/u, '')
-        .replace(/\*+\/$/u, '')
-        .replace(/^\*\s?/u, '')
-        .trim()
-      if (cleaned.length > 0 && !cleaned.startsWith('@')) return compactSingleLine(cleaned, 140)
-      if (rawLine.includes('*/')) break
+
+  while (idx < limit) {
+    const trimmed = defined(rawLines[idx]).trim()
+    if (trimmed.length === 0) {
+      idx += 1
+      continue
     }
+    if (trimmed.startsWith('//')) {
+      const candidates: string[] = []
+      let sawBoilerplate = false
+      let borderLines = 0
+      let isDocStyle = false
+      let hasBrief = false
+      while (idx < limit) {
+        const line = defined(rawLines[idx]).trim()
+        if (!line.startsWith('//')) break
+        if (line.startsWith('///') || line.startsWith('//!')) isDocStyle = true
+        const inner = line.replace(/^\/+[!<]?\s?/u, '').trim()
+        if (isDecorativeBorderLine(inner)) borderLines += 1
+        if (/^[@\\]brief\s+/iu.test(inner)) hasBrief = true
+        if (LICENSE_BOILERPLATE_RE.test(inner)) sawBoilerplate = true
+        const cleaned = cleanDocSummaryLine(inner)
+        if (cleaned !== undefined) candidates.push(cleaned)
+        idx += 1
+      }
+      const isFramedBanner = borderLines >= 2 && !isDocStyle && !hasBrief
+      if (!(sawBoilerplate && !hasBrief) && !isFramedBanner && candidates[0] !== undefined) {
+        return candidates[0]
+      }
+      continue
+    }
+    if (trimmed.startsWith('/*')) {
+      const candidates: string[] = []
+      let sawBoilerplate = false
+      let borderLines = 0
+      const isDocStyle = trimmed.startsWith('/**') || trimmed.startsWith('/*!')
+      let hasBrief = false
+      while (idx < limit) {
+        const rawLine = defined(rawLines[idx])
+        if (isDecorativeBorderLine(rawLine)) borderLines += 1
+        const stripped = rawLine
+          .trim()
+          .replace(/^\/\*+[<*!]?\s?/u, '')
+          .replace(/\*+\/$/u, '')
+          .replace(/^\*\s?/u, '')
+          .trim()
+        if (/^[@\\]brief\s+/iu.test(stripped)) hasBrief = true
+        if (LICENSE_BOILERPLATE_RE.test(stripped)) sawBoilerplate = true
+        const cleaned = cleanDocSummaryLine(stripped)
+        if (cleaned !== undefined) candidates.push(cleaned)
+        idx += 1
+        if (rawLine.includes('*/')) break
+      }
+      const isFramedBanner = borderLines >= 2 && !isDocStyle && !hasBrief
+      if (!(sawBoilerplate && !hasBrief) && !isFramedBanner && candidates[0] !== undefined) {
+        return candidates[0]
+      }
+      continue
+    }
+    break
   }
+
   return undefined
 }
 
@@ -295,7 +417,6 @@ export function scanBraceFunctionBody(
       }
     }
 
-    // Skip the signature line itself so the function's own `name(` is not recorded as a self-call.
     if (lineNum === bodyStartLine) continue
     callRegex.lastIndex = 0
     let match: RegExpExecArray | null

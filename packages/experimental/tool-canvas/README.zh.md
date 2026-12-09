@@ -1,5 +1,5 @@
 ---
-description: "基于 ctx.canvas 的面向模型多分辨率代码画布检索、展开与追踪工具。"
+description: "基于 ctx.canvas 与 ctx.canvasContext 的面向模型多分辨率代码画布聚焦与笔记原语。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-通过五个正交的导航与视图管理工具（`canvas_search`、`canvas_unfold`、`canvas_trace`、`canvas_fold` 与 `canvas_view`）以及一段固定的系统提示引导向模型暴露 `ctx.canvas` 与可选的 `ctx.canvasContext`。`@deepseek-ai/dsh-tool-canvas` 让 agent（智能体）无需把整份文件倾倒进上下文即可定位区块、模块与符号，查看跨区块 `boundary` 接口约定或 `L3` 控制流大纲，按需下钻到带行号的 `L4` 源码窗口，跨模块追踪依赖边，将已完成的片段折叠回粗粒度摘要，并查看或固定当前工作集。
+通过两个高维原语（`canvas_focus` 与 `canvas_note`）、一段固定的系统提示引导以及内置 `canvas-navigation` 技能向模型暴露 `ctx.canvas` 与可选的 `ctx.canvasContext`。`@deepseek-ai/dsh-tool-canvas` 让 agent（智能体）在一步调用内通过 Personalized PageRank 组装查询条件化的多分辨率工作切片（焦点 `L4` 源码区间加关联的 `L3`/`L2`/`L1` 大纲与契约），并将已核实的架构不变量哈希锚定或钉住关键节点以跨过 Epoch 压缩保留。
 
 ## 目录
 
@@ -39,6 +39,8 @@ kind: "package-reference"
 | 字段 | 默认值 | 含义 |
 |---|---|---|
 | `timeoutMs` | `30000` | 附加到每次画布工具调用的协作式超时时限（毫秒） |
+| `defaultBudgetTokens` | `3200` | 每次 `canvas_focus` 工作切片分配的默认 token 预算 |
+| `maxFocusLevel` | `"source"` | `canvas_focus` 允许返回的最细分辨率层级（`block`、`boundary`、`module`、`symbol` 或 `source`） |
 | `defaultWorkspaceRoot` | — | 在无 `ctx.workingDirectory` 的非会话环境下调用时的回退工作区路径 |
 
 生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-tool-canvas)列出了全部可接受的配置键。
@@ -47,11 +49,8 @@ kind: "package-reference"
 
 | 工具 | 模型输出与 UI 展示 |
 |---|---|
-| `canvas_search` | 带命中原因与单行预览的排序 `blk:*`、`mod:*`、`sym:*`、`seg:*` 结果；通用检索卡片 |
-| `canvas_unfold` | `block`、`boundary`（ILM）、`module`（L2 骨架）、`symbol`（L3 大纲）或 `source`（L4 实时磁盘行，在宿主 UI 中渲染为语法高亮 `read` 卡片）；超限且未传行区间的 `source` 调用返回分段建议 |
-| `canvas_trace` | 沿 `calls`、`imports`、`inherits`、`dataflow`、`tests` 或 `hyper` 边的 1–3 跳只读遍历；通用追踪摘要卡片 |
-| `canvas_fold` | 通过 `ctx.canvasContext` 将已展开节点折叠到更粗粒度或退回系统地图，回收工作集 token 并可选记录持久笔记；通用折叠卡片 |
-| `canvas_view` | 通过 `ctx.canvasContext` 查看已展开节点、焦点、笔记与预算占用，固定／取消固定关键节点，或记录调查笔记；通用视图卡片 |
+| `canvas_focus` | 基于查询条件化 Personalized PageRank 在 `budgetTokens` 预算内一步组装焦点 `L4` 带行号源码行与关联 `L3` 符号大纲、`L2` 模块骨架、`L1` 区块契约；含焦点源文件时在宿主 UI 渲染为语法高亮 `read` 卡片 |
+| `canvas_note` | 通过 `ctx.canvasContext` 记录哈希锚定的持久架构笔记（`plugin:canvas/note`），并可选钉住／取消钉住节点以免受 Epoch 压缩淘汰；通用笔记卡片 |
 
 -----
 
@@ -61,13 +60,14 @@ kind: "package-reference"
 <details>
 <summary>实现细节——点击展开</summary>
 
-每个工具从 `ctx.workingDirectory.get(exec.agent.session)` 解析当前工作区目录，校验模型参数（空字符串或越界行号／跳数抛出 `ToolArgsError`），通过 `ctx.canvas.resolve*` 构造显式规格，并传入 `exec.signal` 执行。`src/presentation.ts` 中的全部宿主卡片展示转换器均为关于工具参数与持久化 `presentationMeta` 的纯函数。
+每个工具从 `ctx.workingDirectory.get(exec.agent.session)` 解析当前工作区目录，校验模型参数（空查询／目标或既无笔记又无钉住变更时抛出 `ToolArgsError`），通过 `ctx.canvas.resolveFocus` 构造显式 `CanvasFocusSpec`，并传入 `exec.signal` 协作式执行。`src/presentation.ts` 中的全部宿主卡片展示转换器均为关于工具参数与持久化 `presentationMeta` 的纯函数。
 
 | 文件 | 职责 |
 |---|---|
 | [`src/index.ts`](src/index.ts) | 插件入口（`name`、`inject`、`Config`、`apply`） |
-| [`src/tools.ts`](src/tools.ts) | 工具 schema、参数校验、`ctx.canvas` 调用与面向模型的格式化器 |
+| [`src/tools.ts`](src/tools.ts) | `canvas_focus` 与 `canvas_note` 的 schema、参数校验与面向模型的格式化器 |
 | [`src/presentation.ts`](src/presentation.ts) | 纯函数 `presentCall` / `presentResult` 宿主卡片与 `presentationMeta` 投影器 |
+| [`src/skill.ts`](src/skill.ts) | 挂载 `ctx.skills` 时注册可选 `canvas-navigation` 导航技能 |
 
 </details>
 
@@ -79,7 +79,7 @@ kind: "package-reference"
 - [生成的工具目录](../../../docs/tool-catalog.zh.md#deepseek-aidsh-tool-canvas)——暴露给模型的完整 schema。
 - [代码画布子系统](../../../docs/subsystems/canvas.zh.md)——`ctx.canvas` 类型与服务参考。
 - [`@deepseek-ai/dsh-canvas`](../canvas/README.zh.md)——抽象能力 seam。
-- [`@deepseek-ai/dsh-canvas-indexer`](../canvas-indexer/README.zh.md)——多语言 SQLite 图提供方。
+- [`@deepseek-ai/dsh-canvas-indexer`](../canvas-indexer/README.zh.md)——多语言 SQLite 图与 PPR 提供方。
 
 -----
 
@@ -95,7 +95,7 @@ kind: "package-reference"
 ##### 代码画布导航引导
 
 ```markdown
-Use canvas_search to locate blocks, modules, or symbols by identifier, path, or keywords without dumping full files. Use canvas_unfold to inspect a block boundary (to: "boundary"), module skeleton (to: "module"), symbol control-flow outline (to: "symbol"), or exact numbered source lines (to: "source" with lines: [start, end]). Summaries and outlines guide navigation only; always unfold target lines to "source" before asserting exact implementation details or editing code, and use canvas_trace to follow call, import, inheritance, or shared-state edges across modules. Use canvas_fold to collapse finished nodes back to coarser summaries (optionally leaving a durable note) and canvas_view to inspect the working set, pin critical nodes, or record investigation notes.
+Orient from `<canvas-map>` first to identify relevant `blk:*` blocks and dependency edges before issuing broad file searches. For cross-file exploration, symbol tracing, or unfamiliar subsystems, call `canvas_focus` to retrieve focal L4 source lines together with connected L3/L2/L1 structural context in one step; batch independent `canvas_focus` queries in parallel when spanning multiple areas. Use `read` (with `offset`/`limit` on large files), `grep`, `edit`, and shell tools directly whenever you already know the target path or command. Always inspect target L4 source lines (via `canvas_focus` or `read`) before asserting exact implementation details, and call `canvas_note` to anchor verified cross-module invariants so they survive context compaction.
 ```
 
 #### Token 影响
@@ -110,11 +110,11 @@ Use canvas_search to locate blocks, modules, or symbols by identifier, path, or 
 
 #### 模型看到的内容
 
-模型看到生成的 [`canvas_search`、`canvas_unfold`、`canvas_trace`、`canvas_fold` 与 `canvas_view` schema](../../../docs/tool-catalog.zh.md#deepseek-aidsh-tool-canvas)。
+模型看到生成的 [`canvas_focus` 与 `canvas_note` schema](../../../docs/tool-catalog.zh.md#deepseek-aidsh-tool-canvas)。
 
 #### Token 影响
 
-工具可见期间，每次请求包含五个固定的画布工具 schema。
+工具可见期间，每次请求包含两个固定的画布工具 schema。
 
 #### KV Cache 影响
 
@@ -124,11 +124,11 @@ Use canvas_search to locate blocks, modules, or symbols by identifier, path, or 
 
 #### 模型看到的内容
 
-每次成功调用追加一个纯文本内容块，包含排序后的节点预览、渲染后的区块／模块／符号／源码表示，或多跳邻居摘要。超过提供方 `maxSourceTokens` 预算且未指定行区间的 `source` 展开返回紧凑大纲与 `seg:*@k` 分段建议，而非原始源码。
+`canvas_focus` 追加一个按 Personalized PageRank 注意力从焦点 `L4` 源码平滑过渡到关联 `L1` 契约的 `<canvas-focus ...>` 工作切片；`canvas_note` 追加已记录笔记与钉住状态变更确认。
 
 #### Token 影响
 
-结果随数据变化，受提供方的检索命中数、追踪邻居数与单次展开 `maxSourceTokens` 上限约束，并保留在会话日志工具历史中直至裁剪或压缩（compaction）。
+每次 `canvas_focus` 切片受 `budgetTokens`（默认 `3200`）及提供方上限约束，并保留在日志历史中直至 Epoch 压缩粗化冷切片。
 
 #### KV Cache 影响
 
@@ -138,8 +138,8 @@ Use canvas_search to locate blocks, modules, or symbols by identifier, path, or 
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- **`canvas_fold` 与 `canvas_view` 依赖 `ctx.canvasContext`**——未挂载 `@deepseek-ai/dsh-canvas-context` 或在非 Agent 会话外调用时，`canvas_fold` 与 `canvas_view` 会以 `ToolContextUnavailableError` 明确失败，而 `canvas_search`、`canvas_unfold` 与 `canvas_trace` 仍可直接基于 `ctx.canvas` 运行。
-- **专用代码卡片仅限宿主展示**——`presentResult` 将 `L4` 源码展开升级为宿主消费方的 `card: 'read'`，Web 客户端对话列表在客户端画布插件注册专属视图前使用通用工具卡片。
+- **`canvas_note` 依赖 `ctx.canvasContext`**——未挂载 `@deepseek-ai/dsh-canvas-context` 或在非 Agent 会话外调用时，`canvas_note` 会以 `ToolContextUnavailableError` 明确失败，而 `canvas_focus` 仍可直接基于 `ctx.canvas` 运行。
+- **专用代码卡片仅限宿主展示**——`presentFocusResult` 将含单一焦点源文件的 `L4` 切片升级为宿主消费方的 `card: 'read'`，Web 客户端对话列表配合右侧栏交互式画布标签页使用通用工具卡片。
 
 <a id="dev-note"></a>
 ### 开发备注

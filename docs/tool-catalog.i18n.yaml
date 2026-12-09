@@ -9,8 +9,8 @@
   en: 6cc2cd9ced70bb09
   zh: 1c0e6cb4ba2ed637
 /tool-schema-catalog/tool-package-map:
-  en: c5a68922bf68d43f
-  zh: 6d8e62f92c112718
+  en: e49736ac210bee35
+  zh: f2cede6666cc5093
 /tool-schema-catalog/deepseek-ai-dsh-tool-session-control:
   en: 79ab575ea6da86e2
   zh: 79ab575ea6da86e2
@@ -119,15 +119,12 @@
 /tool-schema-catalog/deepseek-ai-dsh-tool-canvas:
   en: 9234704c671e70f8
   zh: 9234704c671e70f8
-/tool-schema-catalog/deepseek-ai-dsh-tool-canvas/canvas-search:
-  en: 9ae36f6fa40bed4b
-  zh: d103a1bc2a301ce3
-/tool-schema-catalog/deepseek-ai-dsh-tool-canvas/canvas-trace:
-  en: c0df178bc00f53f0
-  zh: b1b168a7c623f06f
-/tool-schema-catalog/deepseek-ai-dsh-tool-canvas/canvas-unfold:
-  en: c223d93b3249454e
-  zh: d5a8c2b902f81ceb
+/tool-schema-catalog/deepseek-ai-dsh-tool-canvas/canvas-focus:
+  en: 6da67e848056e835
+  zh: 82c3bc4574cda9c0
+/tool-schema-catalog/deepseek-ai-dsh-tool-canvas/canvas-note:
+  en: b281888963797f92
+  zh: 2bfb281694b5a6f9
 /tool-schema-catalog/deepseek-ai-dsh-tool-bash-persistent:
   en: bdd9e88c49029e05
   zh: bdd9e88c49029e05

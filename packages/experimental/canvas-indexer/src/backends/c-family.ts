@@ -123,6 +123,33 @@ function isExportedGoName(name: string): boolean {
   return first !== undefined && first >= 'A' && first <= 'Z'
 }
 
+function buildClassSymbol(options: {
+  qualname: string
+  startLine: number
+  endLine: number
+  signature: string
+  exported: boolean
+  bases: string[]
+  doc: string | undefined
+}): ParsedSymbol {
+  return {
+    qualname: options.qualname,
+    name: options.qualname,
+    kind: 'class',
+    parentQualname: null,
+    startLine: options.startLine,
+    endLine: options.endLine,
+    signature: options.signature,
+    exported: options.exported,
+    bases: options.bases,
+    outlineItems: [],
+    statementSpans: [],
+    calls: [],
+    sharedAccesses: [],
+    ...(options.doc === undefined ? {} : { doc: options.doc }),
+  }
+}
+
 function buildScannedFunctionSymbol(options: {
   qualname: string
   name: string
@@ -247,23 +274,15 @@ export function parseGoFile(relPath: string, rawSource: string): FileFacts {
       const embedded = /^\*?([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)?)$/u.exec(fieldLine)
       if (embedded !== null) bases.push(defined(embedded[1]))
     }
-    const doc = extractDocCommentBefore(rawLines, startLine)
-    symbols.push({
+    symbols.push(buildClassSymbol({
       qualname: typeName,
-      name: typeName,
-      kind: 'class',
-      parentQualname: null,
       startLine,
       endLine,
       signature: compactSingleLine(source.slice(typeMatch.index, openBrace), 160),
       exported: isExportedGoName(typeName),
       bases,
-      outlineItems: [],
-      statementSpans: [],
-      calls: [],
-      sharedAccesses: [],
-      ...(doc === undefined ? {} : { doc }),
-    })
+      doc: extractDocCommentBefore(rawLines, startLine),
+    }))
   }
 
   const funcRe = new RegExp(
@@ -428,26 +447,17 @@ export function parseRustFile(relPath: string, rawSource: string): FileFacts {
         .map(s => s.trim())
         .filter(s => s.length > 0),
     )
-    const doc = extractDocCommentBefore(rawLines, startLine)
     const sigEnd = terminator === '{' ? typeMatch.index + typeMatch[0].length - 1 : endOffset
-    const symIdx = symbols.length
-    knownTypes.set(typeName, { bases, index: symIdx })
-    symbols.push({
+    knownTypes.set(typeName, { bases, index: symbols.length })
+    symbols.push(buildClassSymbol({
       qualname: typeName,
-      name: typeName,
-      kind: 'class',
-      parentQualname: null,
       startLine,
       endLine,
       signature: compactSingleLine(source.slice(startOffset, sigEnd), 160),
       exported: isPub,
       bases: [...bases],
-      outlineItems: [],
-      statementSpans: [],
-      calls: [],
-      sharedAccesses: [],
-      ...(doc === undefined ? {} : { doc }),
-    })
+      doc: extractDocCommentBefore(rawLines, startLine),
+    }))
   }
 
   // Track `impl [Trait for] Type { ... }` ranges so inner `fn` items attach to `Type`.
@@ -554,7 +564,14 @@ export function parseCppFile(relPath: string, rawSource: string): FileFacts {
 
   const symbols: ParsedSymbol[] = []
   const classRanges: Array<{ start: number; end: number; name: string }> = []
-  const classRe = /^\s*(?:template\s*<[^>]*>\s*)?(?:class|struct)\s+([A-Za-z_]\w*)(?:\s+final)?(?:\s*:\s*([^{;]+))?\s*\{/gmu
+  const classRe = new RegExp(
+    [
+      String.raw`^\s*(?:template\s*<[^>]*>\s*)?(?:class|struct)\s+`,
+      String.raw`(?:(?:__declspec\s*\([^)]*\)|\[\[[^\]]*\]\]|alignas\s*\([^)]*\)|[A-Z][A-Z0-9_]{1,})\s+)*`,
+      String.raw`([A-Za-z_]\w*)(?:\s+final)?(?:\s*:\s*([^{;]+))?\s*\{`,
+    ].join(''),
+    'gmu',
+  )
   let clsMatch: RegExpExecArray | null
   while ((clsMatch = classRe.exec(masked)) !== null) {
     const className = defined(clsMatch[1])
@@ -568,32 +585,20 @@ export function parseCppFile(relPath: string, rawSource: string): FileFacts {
       .split(',')
       .map(b => b.replace(/\b(?:public|protected|private|virtual)\b/gu, '').trim())
       .filter(b => b.length > 0)
-    const doc = extractDocCommentBefore(rawLines, startLine)
-    symbols.push({
-      qualname: className,
-      name: className,
-      kind: 'class',
-      parentQualname: null,
-      startLine,
-      endLine,
+    symbols.push(buildClassSymbol({
+      qualname: className, startLine, endLine, exported: true, bases, doc: extractDocCommentBefore(rawLines, startLine),
       signature: compactSingleLine(source.slice(startOffset, openBrace), 160),
-      exported: true,
-      bases,
-      outlineItems: [],
-      statementSpans: [],
-      calls: [],
-      sharedAccesses: [],
-      ...(doc === undefined ? {} : { doc }),
-    })
+    }))
   }
+  const sortedClassRanges = [...classRanges].sort((a, b) => (a.end - a.start) - (b.end - b.start))
 
+  const bodyRanges: Array<{ start: number; end: number }> = []
+  const seenQualnames = new Set<string>(symbols.map(s => s.qualname))
   const fnRe = new RegExp(
     [
-      '^[ \\t]*(?:template\\s*<[^>]*>\\s*)?',
-      '(?:(?:inline|static|virtual|explicit|constexpr|extern)\\s+)*',
-      '(?:[A-Za-z_][\\w:<>,\\s*&~]*?\\s+)?',
-      '([A-Za-z_~]\\w*(?:::[A-Za-z_~]\\w*)?)\\s*\\([^;{}]*\\)\\s*',
-      '(?:const\\s*)?(?:noexcept\\s*)?(?:override\\s*)?(?::\\s*[^{;]+)?\\{',
+      String.raw`^[ \t]*(?:template\s*<[^>]*>\s*)?(?:(?:inline|static|virtual|explicit|constexpr|extern)\s+)*`,
+      String.raw`(?:[A-Za-z_][\w:<>,\s*&~]*?\s+)?([A-Za-z_~]\w*(?:::[A-Za-z_~]\w*)?)\s*\([^;{}]*\)\s*`,
+      String.raw`(?:const\s*)?(?:noexcept\s*)?(?:override\s*)?(?:final\s*)?(?::\s*[^{;]+)?\{`,
     ].join(''),
     'gmu',
   )
@@ -605,46 +610,83 @@ export function parseCppFile(relPath: string, rawSource: string): FileFacts {
     const startOffset = fnMatch.index + Math.max(0, fnMatch[0].search(/\S/u))
     const openBrace = fnMatch.index + fnMatch[0].length - 1
     const closeBrace = findMatchingBrace(masked, openBrace)
-    const enclosingClass = classRanges.find(c => startOffset > c.start && startOffset < c.end)
+    bodyRanges.push({ start: openBrace, end: closeBrace })
+    const enclosingClass = sortedClassRanges.find(c => startOffset > c.start && startOffset < c.end)
     const outOfLineOwner = rawQual.includes('::') ? rawQual.split('::')[0] : undefined
     const ownerClass = enclosingClass?.name ?? outOfLineOwner
     const qualname = ownerClass !== undefined ? `${ownerClass}.${shortName}` : rawQual
     const parentQualname = ownerClass !== undefined && classRanges.some(c => c.name === ownerClass)
       ? ownerClass
       : null
+    seenQualnames.add(qualname)
     const startLine = lineAtOffset(lineOffsets, startOffset)
     const endLine = lineAtOffset(lineOffsets, closeBrace)
     const headerSlice = source.slice(startOffset, openBrace)
     const isStaticFileLocal = /\bstatic\b/u.test(headerSlice) && ownerClass === undefined
     const doc = extractDocCommentBefore(rawLines, startLine)
     const scanned = scanBraceFunctionBody(
-      rawLines,
-      maskedLines,
-      startLine,
-      endLine,
-      /^(?:if|else\s+if|for|while|do|switch|case|try|catch|return|throw)\b/u,
-      CPP_NON_CALL_KEYWORDS,
+      rawLines, maskedLines, startLine, endLine,
+      /^(?:if|else\s+if|for|while|do|switch|case|try|catch|return|throw)\b/u, CPP_NON_CALL_KEYWORDS,
     )
-    const sharedAccesses = collectEnvAccesses(
-      rawLines,
-      startLine,
-      endLine,
-      /\b(?:std::)?getenv\s*\(\s*"([A-Z0-9_]+)"/gu,
-    )
+    const sharedAccesses = collectEnvAccesses(rawLines, startLine, endLine, /\b(?:std::)?getenv\s*\(\s*"([A-Z0-9_]+)"/gu)
     symbols.push(buildScannedFunctionSymbol({
-      qualname,
-      name: shortName,
-      parentQualname,
-      startLine,
-      endLine,
-      headerSlice,
-      exported: !isStaticFileLocal,
-      scanned,
-      sharedAccesses,
-      doc,
+      qualname, name: shortName, parentQualname, startLine, endLine, headerSlice,
+      exported: !isStaticFileLocal, scanned, sharedAccesses, doc,
     }))
     // Advance past nested function body so inline lambdas/blocks inside a function are not matched as top-level.
     fnRe.lastIndex = Math.max(fnRe.lastIndex, closeBrace + 1)
+  }
+
+  // Extract `;`-terminated member & header function prototypes outside function bodies.
+  const isHeaderFile = /\.(?:h|hh|hpp|hxx)$/iu.test(lower)
+  if (isHeaderFile || classRanges.length > 0) {
+    const protoRe = new RegExp(
+      [
+        String.raw`^[ \t]*(?:template\s*<[^>]*>\s*)?(?:(?:inline|static|virtual|explicit|constexpr|extern|friend)\s+)*`,
+        String.raw`([A-Za-z_][\w:<>,\s*&~]*?\s+)?([A-Za-z_~]\w*)\s*\([^;{}()]*\)\s*`,
+        String.raw`(?:const\s*)?(?:noexcept\s*)?(?:override\s*)?(?:final\s*)?(?:=\s*(?:0|default|delete)\s*)?;`,
+      ].join(''),
+      'gmu',
+    )
+    let protoMatch: RegExpExecArray | null
+    while ((protoMatch = protoRe.exec(masked)) !== null) {
+      const returnPrefix = protoMatch[1]?.trim()
+      const shortName = defined(protoMatch[2])
+      if (CPP_NON_CALL_KEYWORDS.has(shortName)) continue
+      const startOffset = protoMatch.index + Math.max(0, protoMatch[0].search(/\S/u))
+      if (bodyRanges.some(b => startOffset > b.start && startOffset < b.end)) continue
+      const enclosingClass = sortedClassRanges.find(c => startOffset > c.start && startOffset < c.end)
+      if (!isHeaderFile && enclosingClass === undefined) continue
+      const isCtorOrDtor = enclosingClass !== undefined
+        && (shortName === enclosingClass.name || shortName === `~${enclosingClass.name}`)
+      const hasValidReturn = returnPrefix !== undefined
+        && returnPrefix.length > 0
+        && !/^(?:typedef|using|friend|class|struct|enum|namespace)\b/u.test(returnPrefix)
+      if (!hasValidReturn && !isCtorOrDtor) continue
+      const qualname = enclosingClass !== undefined ? `${enclosingClass.name}.${shortName}` : shortName
+      if (seenQualnames.has(qualname)) continue
+      seenQualnames.add(qualname)
+      const semiOffset = protoMatch.index + protoMatch[0].length - 1
+      const startLine = lineAtOffset(lineOffsets, startOffset)
+      const endLine = lineAtOffset(lineOffsets, semiOffset)
+      const doc = extractDocCommentBefore(rawLines, startLine)
+      symbols.push({
+        qualname,
+        name: shortName,
+        kind: 'function',
+        parentQualname: enclosingClass?.name ?? null,
+        startLine,
+        endLine,
+        signature: compactSingleLine(source.slice(startOffset, semiOffset), 160),
+        exported: true,
+        bases: [],
+        outlineItems: [],
+        statementSpans: [],
+        calls: [],
+        sharedAccesses: [],
+        ...(doc === undefined ? {} : { doc }),
+      })
+    }
   }
 
   return buildCFamilyFileFacts({

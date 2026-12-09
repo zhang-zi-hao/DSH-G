@@ -5293,6 +5293,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
       'client-ui-sidebar-right GuideBody',
       'client-ui-sidebar-terminal LazyTerminalBody',
       'client-ui-subagent SidebarChatTab',
+      'client-ui-canvas (props: PropsRuntime<\'sidebar.right.pane.tab\'> & { readon…',
       'experimental-client-ui-forge ChangesTab',
       'experimental-session-inspector SessionInspectorView',
       'timeline Panel',

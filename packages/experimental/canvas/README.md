@@ -34,11 +34,11 @@ Mount a concrete provider of `CanvasService`, such as `@deepseek-ai/dsh-canvas-i
   name: '@deepseek-ai/dsh-tool-canvas'
 ```
 
-Callers normalize optional inputs through `resolveSearch`, `resolveUnfold`, and `resolveTrace` before invoking `search`, `unfold`, or `trace`. Provider-owned limits—such as search result caps, single-unfold L4 token budgets, and trace hop bounds—are fixed in the resolved specification rather than hidden as fallback defaults inside execution methods.
+Callers normalize optional inputs through `resolveSearch`, `resolveUnfold`, `resolveTrace`, `resolveFocus`, and `resolveAttention` before invoking `search`, `unfold`, `trace`, `focus`, or `computeAttention`. Provider-owned limits—such as search result caps, Personalized PageRank damping factors, `focus` token budgets, single-unfold L4 token caps, and trace hop bounds—are fixed in the resolved specification rather than hidden as fallback defaults inside execution methods.
 
-`ensureIndexed(workspaceRoot)` builds or incrementally refreshes the workspace graph and returns a `CanvasIndexReport`. `updatePaths(workspaceRoot, changedPaths)` re-evaluates known changed files and marks ancestor summaries `~stale` whenever their Merkle `subtreeHash` diverges from `summaryBasis`. `refreshSummaries(workspaceRoot)` regenerates bottom-up `L1` (`blk:*`) and `L0` (`sys:`) summaries when an LLM route is configured. `getSnapshot(workspaceRoot)` returns the deterministic L0/L1 map text for a fixed `version`. Browser and shared type consumers import `@deepseek-ai/dsh-canvas/types` without pulling Host dependencies into Client bundles.
+`ensureIndexed(workspaceRoot)` builds or incrementally refreshes the workspace graph and returns a `CanvasIndexReport`. `updatePaths(workspaceRoot, changedPaths)` re-evaluates known changed files and marks ancestor summaries `~stale` whenever their Merkle `subtreeHash` diverges from `summaryBasis`. `refreshSummaries(workspaceRoot, options)` regenerates bottom-up `L1` (`blk:*`) and `L0` (`sys:`) summaries using the configured or Session-fallback LLM route. `getSnapshot(workspaceRoot, options)` returns the attention-ranked L0/L1 map text, and `getSubgraph(workspaceRoot, options)` returns hierarchical DAG nodes and weighted edges for semantic-zoom UI inspection. Browser and shared type consumers import `@deepseek-ai/dsh-canvas/types` without pulling Host dependencies into Client bundles.
 
-`CanvasContextService` (`ctx.canvasContext`) defines the runtime session-view seam backed by `SessionEventMap` (`canvas/snapshot`, `canvas/note`) and `SessionProjectionMap['canvasView']`. Mount `@deepseek-ai/dsh-canvas-context` alongside a `ctx.canvas` provider to track opened resolutions, fold stale spans, enforce L4 edit guards, and schedule prompt budgets across turns.
+`CanvasContextService` (`ctx.canvasContext`) defines the runtime session-view seam backed by `PluginRecordMap` (`plugin:canvas/snapshot`, `plugin:canvas/note`) and `SessionProjectionMap['canvasView']`. Mount `@deepseek-ai/dsh-canvas-context` alongside a `ctx.canvas` provider to track PPR soft attention, assemble `<canvas-map>` via `'system-prompt/assemble'`, record hash-anchored notes, and run Epoch multi-resolution compaction across turns.
 
 ### Failures and recovery
 
@@ -55,13 +55,13 @@ Expected domain failures throw `CanvasError` (a `HarnessError` subclass) with st
 This package owns the Service Definition role of the `ctx.canvas` capability seam:
 
 - **Reversible hierarchy.** Every parent node records ordered `members` (`CanvasNodeId`s), preserving the assignment mapping required to unfold from `sys:` down to `blk:*`, `mod:*`, `sym:*`, `seg:*`, and fresh `L4` source windows.
-- **Explicit request/spec resolution.** `CanvasSearchRequest`/`CanvasSearchSpec`, `CanvasUnfoldRequest`/`CanvasUnfoldSpec`, and `CanvasTraceRequest`/`CanvasTraceSpec` separate caller intent from provider caps.
-- **Host-free `./types` entry.** `src/types.ts` uses only `@deepseek-ai/dsh-brand` nominal string types so Client and Host packages share identical graph and snapshot declarations.
+- **Explicit request/spec resolution.** `CanvasSearchRequest`/`CanvasSearchSpec`, `CanvasUnfoldRequest`/`CanvasUnfoldSpec`, `CanvasTraceRequest`/`CanvasTraceSpec`, `CanvasFocusRequest`/`CanvasFocusSpec`, and `CanvasAttentionRequest`/`CanvasAttentionSpec` separate caller intent from provider caps.
+- **Host-free `./types` entry.** `src/types.ts` uses only `@deepseek-ai/dsh-brand` nominal string types and `PluginRecordMap` declaration merging so Client and Host packages share identical graph and snapshot declarations.
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Abstract `CanvasService` definition and Cordis `Context.canvas` declaration |
-| [`src/types.ts`](src/types.ts) | Multi-resolution node, contract, edge, hyperedge, and request/spec types |
+| [`src/index.ts`](src/index.ts) | Abstract `CanvasService` and `CanvasContextService` definitions and Cordis declarations |
+| [`src/types.ts`](src/types.ts) | Multi-resolution node, contract, edge, PPR attention, subgraph, and `plugin:canvas/*` record types |
 | [`src/error.ts`](src/error.ts) | `CanvasError` class and `CanvasErrorCode` union |
 
 </details>
@@ -72,16 +72,16 @@ This package owns the Service Definition role of the `ctx.canvas` capability sea
 ## Further Exploration
 
 - [Code canvas subsystem](../../../docs/subsystems/canvas.md) — shared data structures and generated Cordis API reference.
-- [`@deepseek-ai/dsh-canvas-indexer`](../canvas-indexer/README.md) — SQLite + multi-language static graph provider implementing `ctx.canvas`.
-- [`@deepseek-ai/dsh-canvas-context`](../canvas-context/README.md) — runtime session projection, prompt map injection, soft scheduler, and edit guard implementing `ctx.canvasContext`.
-- [`@deepseek-ai/dsh-tool-canvas`](../tool-canvas/README.md) — model-facing search, unfold, trace, fold, and view tools over `ctx.canvas` and `ctx.canvasContext`.
+- [`@deepseek-ai/dsh-canvas-indexer`](../canvas-indexer/README.md) — SQLite + multi-language static graph and PPR provider implementing `ctx.canvas`.
+- [`@deepseek-ai/dsh-canvas-context`](../canvas-context/README.md) — runtime session projection, PPR attention harvester, prompt map assembler, and Epoch compactor implementing `ctx.canvasContext`.
+- [`@deepseek-ai/dsh-tool-canvas`](../tool-canvas/README.md) — model-facing `canvas_focus` and `canvas_note` tools over `ctx.canvas` and `ctx.canvasContext`.
 
 -----
 
 <a id="model-experience"></a>
 ## Model Experience
 
-Indirectly, through `dsh-tool-canvas`, which exposes resolved search, unfold, and trace operations as model-facing tools and renders their results.
+Indirectly, through `dsh-tool-canvas` and `dsh-canvas-context`, which expose resolved `focus`, `computeAttention`, and note operations to the model and render their results.
 
 #### KV Cache effect
 
@@ -92,7 +92,7 @@ No direct invalidation; consumer packages own any system-prompt guidance, tool s
 <a id="known-limitations-and-deferred-work"></a>
 
 - **Single provider per context** — `CanvasService` registers on `ctx.canvas` and `CanvasContextService` registers on `ctx.canvasContext`, so a Cordis context mounts one active graph provider and one runtime context policy at a time; multi-language support lives inside the graph provider rather than across sibling `ctx.canvas` instances.
-- **Session view policy is decoupled from graph storage** — `dsh-canvas` declares the `canvas/snapshot` and `canvas/note` session events, `canvasView` projection type, and `CanvasContextService` interface without coupling graph storage providers to prompt scheduling or compaction.
+- **Session view policy is decoupled from graph storage** — `dsh-canvas` declares the `plugin:canvas/snapshot` and `plugin:canvas/note` plugin records, `canvasView` projection type, and `CanvasContextService` interface without coupling graph storage providers to prompt assembly or Epoch compaction.
 
 <a id="dev-note"></a>
 ### Dev Note

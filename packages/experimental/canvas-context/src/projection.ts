@@ -1,19 +1,21 @@
 /**
- * Durable Session projection (`canvasView`) folding `canvas/snapshot` and `canvas/note`
- * events into the whole-value {@link CanvasViewState}.
+ * Durable Session projection (`canvasView`) folding `plugin:canvas/snapshot` and
+ * `plugin:canvas/note` plugin records into the whole-value {@link CanvasViewState}.
  *
  * @module @deepseek-ai/dsh-canvas-context/projection
  */
 
 import { brandString } from '@deepseek-ai/dsh-brand'
-import type {
-  CanvasNodeId,
-  CanvasNoteEntry,
-  CanvasUnfoldLevel,
-  CanvasViewEntry,
-  CanvasViewState,
+import {
+  CANVAS_NOTE_RECORD,
+  CANVAS_SNAPSHOT_RECORD,
+  type CanvasNodeId,
+  type CanvasNoteEntry,
+  type CanvasUnfoldLevel,
+  type CanvasViewEntry,
+  type CanvasViewState,
 } from '@deepseek-ai/dsh-canvas'
-import type { SessionEvent, SessionSeq } from '@deepseek-ai/dsh-session'
+import { pluginRecordOf, type SessionEvent, type SessionSeq } from '@deepseek-ai/dsh-session'
 import type { ProjectionDefinition } from '@deepseek-ai/dsh-session-projection'
 import { z } from 'zod'
 
@@ -49,6 +51,7 @@ const canvasNoteEntrySchema: z.ZodType<CanvasNoteEntry> = z.object({
   node: canvasNodeIdSchema.optional(),
   text: z.string(),
   author: z.enum(['agent', 'user']),
+  contentHash: z.string().min(1).optional(),
 })
 
 /** Runtime Zod schema validating checkpointed and wire-transmitted {@link CanvasViewState} values. */
@@ -59,11 +62,23 @@ export const canvasViewStateSchema: z.ZodType<CanvasViewState> = z.object({
   entries: z.record(z.string(), canvasViewEntrySchema),
   focus: z.array(canvasNodeIdSchema),
   notes: z.array(canvasNoteEntrySchema),
+  attention: z.record(z.string(), z.number().min(0).max(1)).optional(),
+})
+
+const snapshotRecordSchema = z.object({
+  state: canvasViewStateSchema,
+})
+
+const noteRecordSchema = z.object({
+  node: canvasNodeIdSchema.optional(),
+  text: z.string(),
+  author: z.enum(['agent', 'user']),
+  contentHash: z.string().min(1).optional(),
 })
 
 /**
  * Construct an empty initial {@link CanvasViewState} with the configured budget ceiling.
- * @param budgetTokens - working-set token budget ceiling.
+ * @param budgetTokens - soft Epoch or working-set token budget ceiling.
  * @returns empty view state.
  */
 export function createEmptyCanvasViewState(budgetTokens: number): CanvasViewState {
@@ -91,15 +106,21 @@ export function sumEntryTokens(entries: Readonly<Record<string, CanvasViewEntry>
 }
 
 function applyCanvasViewEvent(state: CanvasViewState, event: SessionEvent): CanvasViewState {
-  if (event.type === 'canvas/snapshot') {
-    return event.data.state
+  const record = pluginRecordOf(event)
+  if (record === undefined) return state
+  if (record.type === CANVAS_SNAPSHOT_RECORD) {
+    const parsed = snapshotRecordSchema.safeParse(record.data)
+    return parsed.success ? parsed.data.state : state
   }
-  if (event.type === 'canvas/note') {
+  if (record.type === CANVAS_NOTE_RECORD) {
+    const parsed = noteRecordSchema.safeParse(record.data)
+    if (!parsed.success) return state
     const nextNote: CanvasNoteEntry = {
-      seq: event.seq,
-      text: event.data.text,
-      author: event.data.author,
-      ...(event.data.node === undefined ? {} : { node: event.data.node }),
+      seq: record.seq,
+      text: parsed.data.text,
+      author: parsed.data.author,
+      ...(parsed.data.node === undefined ? {} : { node: parsed.data.node }),
+      ...(parsed.data.contentHash === undefined ? {} : { contentHash: parsed.data.contentHash }),
     }
     return {
       ...state,
@@ -120,7 +141,7 @@ export type CanvasViewProjectionDefinition = Omit<ProjectionDefinition<'canvasVi
 
 /**
  * Build the `canvasView` {@link ProjectionDefinition} for `ctx.sessionProjections.register(...)`.
- * @param defaultBudgetTokens - initial budget ceiling before the first `canvas/snapshot` event.
+ * @param defaultBudgetTokens - initial budget ceiling before the first `plugin:canvas/snapshot` record.
  * @returns projection definition for `canvasView`.
  */
 export function createCanvasViewProjectionDefinition(
@@ -128,8 +149,8 @@ export function createCanvasViewProjectionDefinition(
 ): CanvasViewProjectionDefinition {
   return {
     key: 'canvasView',
-    // v2: entries may carry `callId` (tool-call payload carrier) for surface compaction.
-    stateVersion: 2,
+    // v3: reads `plugin:canvas/*` records, hash-anchored notes, and PPR `attention` scores.
+    stateVersion: 3,
     stateSchema: canvasViewStateSchema,
     init: () => createEmptyCanvasViewState(defaultBudgetTokens),
     apply: applyCanvasViewEvent,

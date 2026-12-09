@@ -21,23 +21,23 @@
   en: 28d0f45b66b049ea
   zh: cbd4141587ecc419
 /deepseek-ai-dsh-canvas-indexer/use-this-package/extending-language-backends-and-lsp-enrichment:
-  en: 65b0bd5024758cca
-  zh: 04a0c1ea7c11d8f2
+  en: f8860ab3c9315f3d
+  zh: 7e688ef789bf1836
 /deepseek-ai-dsh-canvas-indexer/understand-the-implementation:
-  en: 964de12e5f8bf3a4
-  zh: 5967aae1c22a1c5e
+  en: ad2926671699d5c9
+  zh: 1d30f78de8965570
 /deepseek-ai-dsh-canvas-indexer/further-exploration:
-  en: edd900bd90aef8fd
-  zh: 0822da51e2c52a20
+  en: a277d0288a91f7ef
+  zh: 4d9f857681ab4285
 /deepseek-ai-dsh-canvas-indexer/model-experience:
-  en: 5dcc04d255855436
-  zh: c38d51f24b2c62d0
+  en: efef85aa76557646
+  zh: cc7f59dd5959d8dd
 /deepseek-ai-dsh-canvas-indexer/model-experience/kv-cache-effect:
-  en: 9c0519ffb88ad9b3
-  zh: 49fdf3489e8f149b
+  en: 133083d1d0e4df68
+  zh: 81b28e8a31f054e3
 /deepseek-ai-dsh-canvas-indexer/known-limitations-and-deferred-work:
-  en: 9f77cbe9fee15db0
-  zh: 4109020a09a2171e
+  en: 3940e77d39e7d3eb
+  zh: 17b943c3c71cdcbf
 /deepseek-ai-dsh-canvas-indexer/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 3bb0c20c93f16f98

@@ -22,18 +22,25 @@ import { de, en, es, fr, ja, NS, pt, ru, zh } from './locales.ts'
 
 /** Minimal client-side Remote proxy interface for `ctx.remote.canvasPanel`. */
 export interface CanvasPanelRemoteProxy {
-  getSnapshot(sessionId: SessionId, signal?: AbortSignal): Promise<RemoteResult<CanvasPanelSnapshot>>
+  getSnapshot(sessionId: SessionId, scopeNodeId?: string, signal?: AbortSignal): Promise<RemoteResult<CanvasPanelSnapshot>>
   inspectNode(
     sessionId: SessionId,
     nodeId: string,
     level?: CanvasUnfoldLevel,
     signal?: AbortSignal,
   ): Promise<RemoteResult<CanvasPanelNodeDetail>>
+  focusNode(
+    sessionId: SessionId,
+    query: string,
+    scopeNodeId?: string,
+    signal?: AbortSignal,
+  ): Promise<RemoteResult<CanvasPanelSnapshot>>
   unfoldNode(
     sessionId: SessionId,
     nodeId: string,
     level?: CanvasUnfoldLevel,
     reason?: string,
+    scopeNodeId?: string,
     signal?: AbortSignal,
   ): Promise<RemoteResult<CanvasPanelSnapshot>>
   foldNode(
@@ -41,11 +48,29 @@ export interface CanvasPanelRemoteProxy {
     nodeId: string,
     to?: CanvasUnfoldLevel,
     note?: string,
+    scopeNodeId?: string,
     signal?: AbortSignal,
   ): Promise<RemoteResult<CanvasPanelSnapshot>>
-  setPinned(sessionId: SessionId, nodeId: string, pinned: boolean, signal?: AbortSignal): Promise<RemoteResult<CanvasPanelSnapshot>>
-  addNote(sessionId: SessionId, text: string, nodeId?: string, signal?: AbortSignal): Promise<RemoteResult<CanvasPanelSnapshot>>
-  refreshIndex(sessionId: SessionId, forceRebuild?: boolean, signal?: AbortSignal): Promise<RemoteResult<CanvasPanelSnapshot>>
+  setPinned(
+    sessionId: SessionId,
+    nodeId: string,
+    pinned: boolean,
+    scopeNodeId?: string,
+    signal?: AbortSignal,
+  ): Promise<RemoteResult<CanvasPanelSnapshot>>
+  addNote(
+    sessionId: SessionId,
+    text: string,
+    nodeId?: string,
+    scopeNodeId?: string,
+    signal?: AbortSignal,
+  ): Promise<RemoteResult<CanvasPanelSnapshot>>
+  refreshIndex(
+    sessionId: SessionId,
+    forceRebuild?: boolean,
+    scopeNodeId?: string,
+    signal?: AbortSignal,
+  ): Promise<RemoteResult<CanvasPanelSnapshot>>
 }
 
 /** Browser services required before mounting the canvas panel. */
@@ -58,13 +83,19 @@ function unwrapRemote<T>(result: RemoteResult<T>): T {
 
 function createTabActions(remoteProxy: CanvasPanelRemoteProxy, sessionId: SessionId): CanvasTabActions {
   return {
-    loadSnapshot: async () => unwrapRemote(await remoteProxy.getSnapshot(sessionId)),
+    loadSnapshot: async scopeNodeId => unwrapRemote(await remoteProxy.getSnapshot(sessionId, scopeNodeId)),
     inspectNode: async (nodeId, level) => unwrapRemote(await remoteProxy.inspectNode(sessionId, nodeId, level)),
-    unfoldNode: async (nodeId, level) => unwrapRemote(await remoteProxy.unfoldNode(sessionId, nodeId, level)),
-    foldNode: async (nodeId, to) => unwrapRemote(await remoteProxy.foldNode(sessionId, nodeId, to)),
-    setPinned: async (nodeId, pinned) => unwrapRemote(await remoteProxy.setPinned(sessionId, nodeId, pinned)),
-    addNote: async (text, nodeId) => unwrapRemote(await remoteProxy.addNote(sessionId, text, nodeId)),
-    refreshIndex: async () => unwrapRemote(await remoteProxy.refreshIndex(sessionId, false)),
+    focusNode: async (query, scopeNodeId) => unwrapRemote(await remoteProxy.focusNode(sessionId, query, scopeNodeId)),
+    unfoldNode: async (nodeId, level, scopeNodeId) =>
+      unwrapRemote(await remoteProxy.unfoldNode(sessionId, nodeId, level, undefined, scopeNodeId)),
+    foldNode: async (nodeId, to, scopeNodeId) =>
+      unwrapRemote(await remoteProxy.foldNode(sessionId, nodeId, to, undefined, scopeNodeId)),
+    setPinned: async (nodeId, pinned, scopeNodeId) =>
+      unwrapRemote(await remoteProxy.setPinned(sessionId, nodeId, pinned, scopeNodeId)),
+    addNote: async (text, nodeId, scopeNodeId) =>
+      unwrapRemote(await remoteProxy.addNote(sessionId, text, nodeId, scopeNodeId)),
+    refreshIndex: async scopeNodeId =>
+      unwrapRemote(await remoteProxy.refreshIndex(sessionId, false, scopeNodeId)),
   }
 }
 
@@ -79,48 +110,55 @@ export async function mountCanvasPanel(
   contribution: TypertRemoteContribution,
 ): Promise<() => Promise<void>> {
   const disposeRemote = await ctx.remote.$mount(contribution)
-  const disposeDict = ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt })
-  const t = ctx.locale.bind(NS)
-  const disposeTabDef = ctx.sidebarRightTabs.register(canvasTabDefinition(t))
+  const disposers: Array<() => void> = []
+  const rollback = async (): Promise<void> => {
+    for (const dispose of disposers.splice(0).reverse()) dispose()
+    await disposeRemote()
+  }
 
-  const disposeSlot = ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
-    name: 'sidebar.right.pane.tab',
-    key: CANVAS_TAB_ID,
-    locale: NS,
-    inject: (_sessionId: string): { readonly actions: (address: string) => CanvasTabActions | undefined } => ({
-      actions: (address: string) => {
-        const targetSession = parseCanvasAddress(address)
-        if (targetSession === undefined) return undefined
-        const remoteWithCanvas: { readonly canvasPanel?: CanvasPanelRemoteProxy } = ctx.remote
-        const proxy = remoteWithCanvas.canvasPanel
-        if (proxy === undefined) return undefined
-        return createTabActions(proxy, targetSession)
-      },
-    }),
-  }, (props: PropsRuntime<'sidebar.right.pane.tab'> & { readonly actions: (address: string) => CanvasTabActions | undefined }) => {
-    const { tab } = props.useTabInfo()
-    const liveView = props.useProjection('canvasView')
-    const actions = props.actions(tab.contentId)
-    if (actions === undefined) return null
-    const params = tab.navigation.params
-    const initialNodeId = typeof params?.nodeId === 'string' ? params.nodeId : undefined
-    return (
-      <CanvasTab
-        t={t}
-        actions={actions}
-        {...(liveView === undefined ? {} : { liveView })}
-        {...(initialNodeId === undefined ? {} : { initialNodeId })}
-      />
-    )
-  }))
+  try {
+    disposers.push(ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }))
+    const t = ctx.locale.bind(NS)
+    disposers.push(ctx.sidebarRightTabs.register(canvasTabDefinition(t)))
+    disposers.push(ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
+      name: 'sidebar.right.pane.tab',
+      key: CANVAS_TAB_ID,
+      locale: NS,
+      inject: (_sessionId: string): { readonly actions: (address: string) => CanvasTabActions | undefined } => ({
+        actions: (address: string) => {
+          const targetSession = parseCanvasAddress(address)
+          if (targetSession === undefined) return undefined
+          const remoteWithCanvas: { readonly canvasPanel?: CanvasPanelRemoteProxy } = ctx.remote
+          const proxy = remoteWithCanvas.canvasPanel
+          if (proxy === undefined) return undefined
+          return createTabActions(proxy, targetSession)
+        },
+      }),
+    }, (props: PropsRuntime<'sidebar.right.pane.tab'> & { readonly actions: (address: string) => CanvasTabActions | undefined }) => {
+      const { tab } = props.useTabInfo()
+      const liveView = props.useProjection('canvasView')
+      const actions = props.actions(tab.contentId)
+      if (actions === undefined) return null
+      const params = tab.navigation.params
+      const initialNodeId = typeof params?.nodeId === 'string' ? params.nodeId : undefined
+      return (
+        <CanvasTab
+          t={t}
+          actions={actions}
+          {...(liveView === undefined ? {} : { liveView })}
+          {...(initialNodeId === undefined ? {} : { initialNodeId })}
+        />
+      )
+    })))
+  } catch (error: unknown) {
+    await rollback()
+    throw error
+  }
 
   let disposed = false
   return async () => {
     if (disposed) return
     disposed = true
-    disposeSlot()
-    disposeTabDef()
-    disposeDict()
-    await disposeRemote()
+    await rollback()
   }
 }

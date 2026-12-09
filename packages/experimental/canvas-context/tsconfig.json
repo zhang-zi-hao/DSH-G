@@ -20,7 +20,10 @@
     { "path": "../../core/system-prompt" },
     { "path": "../../core/tools" },
     { "path": "../../core/tool-executor-ptc" },
+    { "path": "../../deliverables/workspace-changes" },
+    { "path": "../../goal/goal" },
     { "path": "../../session/working-directory" },
+    { "path": "../../todo/tool-todo" },
     { "path": "../canvas" }
   ]
 }

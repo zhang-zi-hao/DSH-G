@@ -514,46 +514,51 @@ export type Config = LocalConfig
 ## `@deepseek-ai/dsh-canvas-context`
 
 - `inject`: `canvas` · `workingDirectory` · `sessions` · `sessionProjections` · `systemPrompt` · `tools` · `tokenMeter`
-- `source`: [`packages/experimental/canvas-context/src/index.ts:73`](../packages/experimental/canvas-context/src/index.ts)
+- `source`: [`packages/experimental/canvas-context/src/index.ts:170`](../packages/experimental/canvas-context/src/index.ts)
 
 ```ts config-catalog
 /** Deployment configuration for `@deepseek-ai/dsh-canvas-context`. */
 export interface Config {
-  /** Soft token budget ceiling for opened canvas working-set entries. Defaults to `12000`. */
+  /** Soft working-set reference budget in tokens (triggers immediately only if `< epochTriggerTokens`). Defaults to `64000`. */
   budgetTokens?: number
-  /** Fraction of `budgetTokens` above which pre-step demotion starts. Defaults to `0.9`. */
+  /** Total Session token watermark triggering one synchronized Epoch multi-resolution coarsening pass. Defaults to `80000`. */
+  epochTriggerTokens?: number
+  /** Fraction of `budgetTokens` above which working-set demotion qualifies. Defaults to `0.9`. */
   evictHighWatermark?: number
-  /** Fraction of `budgetTokens` that one batch demotion sweep aims to reach. Defaults to `0.5`. */
+  /** Fraction of `budgetTokens` targeted after one coarsening sweep. Defaults to `0.55`. */
   evictLowWatermark?: number
-  /**
-   * Minimum number of completed model steps (`step/end`) between two pre-step eviction sweeps,
-   * preserving provider KV-cache prefixes between batch sweeps unless `usedTokens` exceeds 1.5×
-   * `budgetTokens`. Set to `0` to disable cooldown. Defaults to `6`.
-   */
+  /** Minimum completed model steps (`step/end`) between two Epoch sweeps to preserve KV-cache prefixes. Defaults to `10`. */
   evictCooldownSteps?: number
-  /**
-   * Whether superseding an open node in `recordUnfold` immediately replaces its earlier
-   * `tool/result` surface node. Defaults to `false` so routine re-unfolds preserve KV-cache
-   * prefixes until a batch eviction sweep or explicit `canvas_fold`.
-   */
-  compactSupersededOnUnfold?: boolean
-  /** L4 edit guard mode for indexed files lacking an active `source` unfold. Defaults to `'auto-unfold'`. */
-  editGuardMode?: CanvasEditGuardMode
-  /** Estimated token threshold above which `read`/`grep` outputs on indexed files rewrite to L2 skeletons. Defaults to `2000`. */
+  /** Number of recent `step/start` batches whose `tool/result` nodes stay untouched during an Epoch sweep. Defaults to `2`. */
+  retainRecentSteps?: number
+  /** Optional token ceiling above which unwindowed `read`/`grep` outputs summarize to L2 skeletons. Defaults to `0`. */
   rewriteThresholdTokens?: number
   /** Maximum number of recent focus node identifiers retained in `CanvasViewState.focus`. Defaults to `8`. */
   maxFocusHistory?: number
-  /** Whether to contribute the prefix-stable `canvas:map` system-prompt section. Defaults to `true`. */
+  /** Whether to contribute the `<canvas-map>` runtime context via `'system-prompt/assemble'`. Defaults to `true`. */
   enableSystemMap?: boolean
-  /**
-   * Whether to refresh stale L1/L0 summaries in the background whenever the agent goes idle.
-   * Costs nothing unless the canvas provider has a summary model configured. Defaults to `true`.
-   */
+  /** Whether to synthesize stale L1/L0 ETM summaries in the background when the agent goes idle. Defaults to `true`. */
   refreshSummariesWhenIdle?: boolean
+  /** Optional model context window size in tokens for adaptive `epochTriggerTokens` scaling. */
+  contextWindowTokens?: number
+  /** PPR attention floor (`[0, 1]`) above which hot nodes resist coarsening. Defaults to `0.65`. */
+  hotAttentionFloor?: number
+  /** Prefix KV-cache invalidation amortization factor (`(0, 1]`). Defaults to `0.08`. */
+  cutAmortizationFactor?: number
+  /** Small-model profile selection (`'auto'`, `'small'`, or `'standard'`). Defaults to `'auto'`. */
+  modelProfile?: ModelProfileMode
+  /** Optional explicit model parameter count in billions (overrides model-id inference). */
+  modelParameterCountB?: number
+  /** Semantic progress timeout in milliseconds for background summary refresh. Defaults to `60000`. */
+  summaryRefreshTimeoutMs?: number
+  /** Whether to track turn-scoped post-edit verification receipts and emit advisory reminders. Defaults to `true`. */
+  enableCodingChecks?: boolean
+  /** Whether to collect typed edit-recovery observations and emit active recovery hints. Defaults to `true`. */
+  enableRecoveryRules?: boolean
 }
 
-/** Policy applied by the L4 edit guard when editing an indexed file without an active `source` unfold. */
-export type CanvasEditGuardMode = 'auto-unfold' | 'reject' | 'off'
+/** Configurable model profile mode. */
+export type ModelProfileMode = 'auto' | 'small' | 'standard'
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-canvas-context -->
 
@@ -562,40 +567,51 @@ export type CanvasEditGuardMode = 'auto-unfold' | 'reject' | 'off'
 
 ## `@deepseek-ai/dsh-canvas-indexer`
 
-- `source`: [`packages/experimental/canvas-indexer/src/index.ts:84`](../packages/experimental/canvas-indexer/src/index.ts)
+- `source`: [`packages/experimental/canvas-indexer/src/index.ts:169`](../packages/experimental/canvas-indexer/src/index.ts)
 
 ```ts config-catalog
 /** Deployment configuration for `@deepseek-ai/dsh-canvas-indexer`. */
 export interface Config {
-  /**
-   * Optional directory holding workspace SQLite databases (`<storeDir>/<workspaceKey>/canvas.db`),
-   * or `':memory:'` for ephemeral in-memory indexes. Defaults to `$DSH_HOME/cache/canvas/<workspaceKey>/canvas.db`.
-   */
+  /** Directory holding workspace SQLite databases (`<storeDir>/<workspaceKey>/canvas.db`), or `':memory:'`. */
   storeDir?: string
   /** Optional explicit Harness home override used when `storeDir` is omitted. */
   dshHome?: string
   /** Additional directory or basename patterns skipped during workspace discovery. */
   ignore?: string[]
-  /** Minimum symbol count before merging a small directory block into its parent. Defaults to `12`. */
+  /** Minimum symbol count before merging a plain directory block into its parent. Defaults to `12`. */
   minBlockSymbols?: number
   /** Symbol threshold above which a directory block splits into deterministic sub-clusters. Defaults to `400`. */
   clusterThreshold?: number
+  /** Minimum module count in a flat directory before weighted community clustering runs. Defaults to `6`. */
+  flatClusterMinModules?: number
   /** Deterministic clustering seed. Defaults to `42`. */
   clusterSeed?: number
   /** Function line-count threshold above which `seg:*@k` segments are created. Defaults to `150`. */
   segmentFunctionOverLines?: number
-  /** Maximum source file size in bytes indexed statically; larger generated files are skipped. Defaults to `1048576` (1 MiB). */
+  /** Maximum source file size in bytes indexed statically; larger files are skipped. Defaults to `1048576`. */
   maxFileBytes?: number
-  /** Default hit limit for `canvas_search` when omitted by the caller. Defaults to `15`. */
+  /** Default hit limit for search queries when omitted by the caller. Defaults to `15`. */
   defaultSearchLimit?: number
-  /** Maximum hit limit allowed for `canvas_search`. Defaults to `50`. */
+  /** Maximum hit limit allowed for search queries. Defaults to `50`. */
   maxSearchLimit?: number
-  /** Maximum estimated tokens returned by one unwindowed `source` unfold before requiring segments/lines. Defaults to `3000`. */
+  /** Default token budget for one `canvas_focus` multi-resolution slice. Defaults to `3600`. */
+  defaultFocusBudgetTokens?: number
+  /** Maximum token budget allowed for one `canvas_focus` slice. Defaults to `12000`. */
+  maxFocusBudgetTokens?: number
+  /** Maximum estimated tokens for an unwindowed `source` unfold before requiring segments/lines. Defaults to `3000`. */
   maxSourceTokens?: number
-  /** Maximum hop distance allowed in `canvas_trace`. Defaults to `3`. */
+  /** Maximum hop distance allowed in `trace` and `focus`. Defaults to `3`. */
   maxTraceHops?: number
-  /** Maximum neighbor nodes returned in one `canvas_trace` response. Defaults to `40`. */
+  /** Maximum neighbor nodes returned in one `trace` response. Defaults to `40`. */
   maxTraceNeighbors?: number
+  /** Maximum number of `blk:*` lines emitted in `<canvas-map>` before emitting a rollup line. Defaults to `64`. */
+  maxMapBlocks?: number
+  /** Optional read-only extra directory roots indexed for `@<alias>:*` cross-root lookups. */
+  extraRoots?: string[]
+  /** Maximum source files indexed per extra root so large external trees never stall startup. Defaults to `2000`. */
+  maxExtraRootFiles?: number
+  /** Soft per-extra-root indexing deadline (ms) preserving partial progress (`version >= 1`). Defaults to `2500`. */
+  extraRootIndexTimeoutMs?: number
   /** Enable opportunistic cross-file call enrichment via `ctx.lsp` when a language provider is mounted. Defaults to `false`. */
   enableLspEnrichment?: boolean
   /** Optional `ctx.llm` provider route used by `refreshSummaries` for bottom-up L1/L0 summaries. */
@@ -604,6 +620,8 @@ export interface Config {
   summaryModel?: string
   /** Maximum output tokens requested per node summary in `refreshSummaries`. Defaults to `256`. */
   summaryMaxTokens?: number
+  /** Maximum stale blocks summarized in a single `refreshSummaries` pass. Defaults to `12`. */
+  maxSummaryNodesPerPass?: number
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-canvas-indexer -->
@@ -4796,16 +4814,30 @@ export interface Config {
 ## `@deepseek-ai/dsh-tool-canvas`
 
 - `inject`: `tools` · `systemPrompt` · `canvas` · `workingDirectory`
-- `source`: [`packages/experimental/tool-canvas/src/index.ts:29`](../packages/experimental/tool-canvas/src/index.ts)
+- `refs`: [`CanvasUnfoldLevel`](subsystems/canvas.md)
+- `source`: [`packages/experimental/tool-canvas/src/index.ts:43`](../packages/experimental/tool-canvas/src/index.ts)
 
 ```ts config-catalog
 /** Deployment configuration for `@deepseek-ai/dsh-tool-canvas`. */
 export interface Config {
   /** Cooperative execution deadline in milliseconds for each canvas tool call. Defaults to `30000`. */
   timeoutMs?: number
+  /** Default multi-resolution slice token budget for `canvas_focus`. Defaults to `3200`. */
+  defaultBudgetTokens?: number
+  /** Tightened `canvas_focus` slice budget when `<70B` small-model profile is active. Defaults to `1600`. */
+  smallBudgetTokens?: number
+  /** Finest detail level returned by `canvas_focus`. Defaults to `'source'`. */
+  maxFocusLevel?: CanvasUnfoldLevel
+  /** Model-size profile mode (`'auto'`, `'small'`, or `'standard'`). Defaults to `'auto'`. */
+  modelProfile?: CanvasToolModelProfile
+  /** Optional explicit model parameter count in billions (overrides model-id inference). */
+  modelParameterCountB?: number
   /** Optional explicit fallback workspace path for non-Session tool invocations. */
   defaultWorkspaceRoot?: string
 }
+
+/** Model-size profile mode accepted by `tool-canvas`. */
+export type CanvasToolModelProfile = 'auto' | 'small' | 'standard'
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-tool-canvas -->
 

@@ -3,14 +3,14 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/experimental/canvas-context/README.md
 /:
-  en: c90b2a7efed28b10
-  zh: 0baa34b964a090f7
+  en: bdc38fab727f2682
+  zh: 6ec9e93768163e12
 /deepseek-ai-dsh-canvas-context:
   en: 61adf4d9d8f47f6e
   zh: 233bd80cb06f60e6
 /deepseek-ai-dsh-canvas-context/summary:
-  en: 9aaac7261492a94d
-  zh: 335424557bc360b1
+  en: c4e6bf4382e626b2
+  zh: 0ac5ab87b9726703
 /deepseek-ai-dsh-canvas-context/table-of-contents:
   en: d152484eb41ac6b4
   zh: 2f8a621b991260a1
@@ -21,11 +21,11 @@
   en: 9f98365ac677e90c
   zh: 08cc9eb51d6efaab
 /deepseek-ai-dsh-canvas-context/understand-the-implementation:
-  en: 5930bd0025e9a878
-  zh: a70fb235cfcae281
+  en: 75187cf7ea8e20e3
+  zh: 65ccabbe3af36898
 /deepseek-ai-dsh-canvas-context/further-exploration:
-  en: 0b72663266134243
-  zh: 86301cf78bfe5e14
+  en: 978c568e85a22c46
+  zh: 85701121838fa85c
 /deepseek-ai-dsh-canvas-context/model-experience:
   en: 215e7ba838619b7b
   zh: a311da3843709f90
@@ -33,32 +33,32 @@
   en: cf78b9dd5596495f
   zh: 24ba47a0c5e02586
 /deepseek-ai-dsh-canvas-context/model-experience/system-prompt/what-the-model-sees:
-  en: 72f499354ede4106
-  zh: 1084c6c0e70481b0
+  en: ead57f54659ae8c8
+  zh: ab31c3b5452bd6cf
 /deepseek-ai-dsh-canvas-context/model-experience/system-prompt/what-the-model-sees/code-canvas-system-map:
   en: 3e5a3784603361c5
   zh: 39c9a427a389c240
 /deepseek-ai-dsh-canvas-context/model-experience/system-prompt/token-effect:
-  en: cda8f1cbbe1d7d10
-  zh: ceb29fc8e89b4b10
+  en: 918e7cab4ec62f12
+  zh: 3f672c7845593941
 /deepseek-ai-dsh-canvas-context/model-experience/system-prompt/kv-cache-effect:
-  en: 174bd24c4da8bf5b
-  zh: f9a50a19141913e3
+  en: 7e12101e1ffb9a0d
+  zh: 7e6a25ba5c4db87e
 /deepseek-ai-dsh-canvas-context/model-experience/tool-results:
   en: beaabb79f229692a
   zh: 8573891441963be4
 /deepseek-ai-dsh-canvas-context/model-experience/tool-results/what-the-model-sees:
-  en: 1faaa970ecc1ccd6
-  zh: 5f1481f9c06a4b75
+  en: bc926edaa61412c9
+  zh: c9f72f5b70516048
 /deepseek-ai-dsh-canvas-context/model-experience/tool-results/token-effect:
-  en: ee0e68699a75c47d
-  zh: 54e57cb3c6e51758
+  en: e4f544877d40cfc5
+  zh: 5c0d051b9b09e910
 /deepseek-ai-dsh-canvas-context/model-experience/tool-results/kv-cache-effect:
-  en: a60565b7519f1b89
-  zh: ab4f08df4bfce613
+  en: 60db8891a5d34932
+  zh: 77574ebc2d510bf8
 /deepseek-ai-dsh-canvas-context/known-limitations-and-deferred-work:
-  en: f89c262f80e8b706
-  zh: 75eb72daa1fcbacd
+  en: 7fde158ad5362770
+  zh: 763520e9a8c3d432
 /deepseek-ai-dsh-canvas-context/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 3bb0c20c93f16f98

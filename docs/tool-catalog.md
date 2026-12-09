@@ -28,7 +28,7 @@ This table connects model-visible tool names to the plugin package and service s
 | `@deepseek-ai/dsh-tool-present` | `present` | `ctx.workingDirectory`, `ctx.tools`, `ctx.fs`, `ctx.agents` | `tool/call`, `deliverables/presented after a successful final result`, `tool/result` | - | Deliveries belong to the calling Session; Web ui-deliverables supplies source-file opening and cards. |
 | `@deepseek-ai/dsh-tool-pwsh` | `pwsh` | `ctx.workingDirectory`, `ctx.tools`, `ctx.shell`, `ctx.systemPrompt`, `ctx.shellEnv`, `ctx.jobs for run_in_background and the job-backed foreground path` | `tool/call`, `tool/result` | - | The pwsh tool is the PowerShell-dialect consumer of the bash executor seam for Windows compositions (a PowerShell executor such as `@deepseek-ai/dsh-pwsh-local` backs `ctx.shell`); it mirrors the bash tool call-for-call minus sandbox controls — `run_in_background` runs register with the generic `ctx.jobs` runtime and are collected/stopped through the `job_*` tools, and the managed `DSH_*` environment comes from `@deepseek-ai/dsh-shell-env`. Each call runs in a fresh process (no persistent PTY session), with native `C:\...` paths and `$env:NAME` variables. |
 | `@deepseek-ai/dsh-tool-cordis` | `cordis_inspect` | `ctx.tools`, `ctx.cordisInspect` | `tool/call`, `tool/result` | - | Standard and Creator modes provide one read-only runtime inspection tool. Omit query for the provider directory; pass query to inspect a declared method. The Cordis host runner supplies the inspection registry; Client queries require a connected page. Author persistent changes as bundles and install them with plugin_manager. |
-| `@deepseek-ai/dsh-tool-canvas` | `canvas_fold`, `canvas_search`, `canvas_trace`, `canvas_unfold`, `canvas_view` | `ctx.workingDirectory`, `ctx.tools`, `ctx.canvas`, `ctx.systemPrompt` | `tool/call`, `tool/result` | - | Three read-only multi-resolution navigation tools over `ctx.canvas`: `canvas_search` locates nodes without dumping full files, `canvas_unfold` inspects block boundaries, module skeletons, symbol control-flow outlines, or numbered disk source lines, and `canvas_trace` follows multi-hop call, import, inheritance, and shared-resource hyperedges. |
+| `@deepseek-ai/dsh-tool-canvas` | `canvas_focus`, `canvas_note` | `ctx.workingDirectory`, `ctx.tools`, `ctx.canvas`, `ctx.systemPrompt` | `tool/call`, `plugin:canvas/snapshot`, `plugin:canvas/note`, `tool/result` | - | Two multi-resolution code canvas tools over `ctx.canvas` and optional `ctx.canvasContext`: `canvas_focus` assembles a query-conditioned L4-to-L1 working slice in one step via Personalized PageRank, and `canvas_note` records hash-anchored architectural invariants or pins critical nodes against Epoch compaction. |
 | `@deepseek-ai/dsh-tool-bash-persistent` | `bash` | `ctx.workingDirectory`, `ctx.tools`, `ctx.terminals`, `an owning Agent at execution time` | `tool/call`, `PTY shell state`, `tool/result` | - | One owner-isolated persistent bash tool; deployment composition supplies the PTY backend and may override the model-facing environment description. |
 | `@deepseek-ai/dsh-tool-pwsh-persistent` | `pwsh` | `ctx.workingDirectory`, `ctx.tools`, `ctx.terminals`, `an owning Agent at execution time` | `tool/call`, `PTY shell state`, `tool/result` | - | One owner-isolated persistent pwsh tool, the Windows counterpart of the persistent bash tool; deployment composition supplies a pwsh-dialect PTY backend and may override the model-facing environment description. |
 | `@deepseek-ai/dsh-tool-str-replace-editor` | `str_replace_editor` | `ctx.tools`, `ctx.fs` | `tool/call`, `fs/observed after view presence/absence, edit absence, or successful mutation`, `tool/result` | - | Standalone view/create/unique literal replace/line insert tool over the filesystem seam; it composes with any shell or terminal API. |
@@ -985,45 +985,9 @@ Standard and Creator modes provide one read-only runtime inspection tool. Omit q
 
 ## `@deepseek-ai/dsh-tool-canvas`
 
-### `canvas_fold`
+### `canvas_focus`
 
-Collapse an opened canvas node back to a coarser detail level or the system map, reclaiming working-set tokens and optionally recording a durable investigation note.
-
-```json
-{
-  "type": "object",
-  "properties": {
-    "node": {
-      "type": "string",
-      "description": "Opened canvas node ID to fold (`blk:*`, `mod:*`, `sym:*`, or `seg:*@k`)."
-    },
-    "to": {
-      "type": "string",
-      "description": "Optional coarser detail level (`block`, `boundary`, `module`, `symbol`, or `source`). Omit to remove back to the system map.",
-      "enum": [
-        "block",
-        "boundary",
-        "module",
-        "symbol",
-        "source"
-      ]
-    },
-    "note": {
-      "type": "string",
-      "description": "Optional durable investigation note to retain after folding."
-    }
-  },
-  "required": [
-    "node"
-  ]
-}
-```
-
-Source: [`packages/experimental/tool-canvas/src/tools.ts`](../packages/experimental/tool-canvas/src/tools.ts)
-
-### `canvas_search`
-
-Search the workspace multi-resolution code canvas by symbol identifier, file path, or lexical keywords. Returns stable node IDs (`blk:*`, `mod:*`, `sym:*`, `seg:*`) and one-line previews without dumping raw files.
+Assemble a multi-resolution working slice for a symbol, file path, error diagnostic, or architectural query in one step using Personalized PageRank over the workspace code graph. Returns L4 source lines for top focal matches together with L3/L2/L1 structural context for connected callers, callees, and modules.
 
 ```json
 {
@@ -1031,38 +995,22 @@ Search the workspace multi-resolution code canvas by symbol identifier, file pat
   "properties": {
     "query": {
       "type": "string",
-      "description": "Non-empty symbol name, path fragment, or search keywords."
+      "description": "Non-empty symbol identifier, file path, error diagnostic, node ID, or architectural concept."
     },
-    "kinds": {
-      "type": "array",
-      "description": "Optional node kind filter (`block`, `module`, `class`, `function`, `segment`).",
-      "items": {
-        "type": "string",
-        "enum": [
-          "block",
-          "module",
-          "class",
-          "function",
-          "segment"
-        ]
-      }
-    },
-    "within": {
-      "type": "string",
-      "description": "Optional ancestor node ID (`blk:*`, `mod:*`, `sym:*`) restricting matches to its subtree."
-    },
-    "limit": {
+    "hops": {
       "type": "integer",
-      "description": "Maximum hits to return (clamped to the deployment maximum)."
+      "description": "Dependency neighborhood radius (`1` to `3`, defaults to `2`)."
     },
-    "mode": {
-      "type": "string",
-      "description": "Retrieval mode (`symbol`, `lexical`, or `hybrid`; defaults to `hybrid`).",
-      "enum": [
-        "symbol",
-        "lexical",
-        "hybrid"
-      ]
+    "budgetTokens": {
+      "type": "integer",
+      "description": "Token budget for the returned multi-resolution slice (defaults to deployment budget)."
+    },
+    "lines": {
+      "type": "array",
+      "description": "Optional inclusive 1-based `[startLine, endLine]` window for focal source inspection.",
+      "items": {
+        "type": "integer"
+      }
     }
   },
   "required": [
@@ -1073,138 +1021,36 @@ Search the workspace multi-resolution code canvas by symbol identifier, file pat
 
 Source: [`packages/experimental/tool-canvas/src/tools.ts`](../packages/experimental/tool-canvas/src/tools.ts)
 
-### `canvas_trace`
+### `canvas_note`
 
-Traverse 1 to 3 hops of `calls`, `imports`, `inherits`, `dataflow`, or shared-resource `hyper` edges around a canvas node and return compact neighbor contracts or signatures without mutating session view state.
+Record a durable hash-anchored architectural note or pin/unpin a canvas node so verified invariants and cross-module contracts survive Epoch context compaction.
 
 ```json
 {
   "type": "object",
   "properties": {
+    "text": {
+      "type": "string",
+      "description": "Concise verified invariant, interface contract, or investigation finding."
+    },
     "node": {
       "type": "string",
-      "description": "Origin canvas node ID (`blk:*`, `mod:*`, or `sym:*`)."
+      "description": "Optional canvas node ID (`blk:*`, `mod:*`, `sym:*`) to anchor the note to its current AST hash."
     },
-    "edge": {
-      "type": "string",
-      "description": "Optional relationship filter (`calls`, `imports`, `inherits`, `dataflow`, `tests`, or `hyper`).",
-      "enum": [
-        "calls",
-        "imports",
-        "inherits",
-        "dataflow",
-        "tests",
-        "hyper"
-      ]
-    },
-    "dir": {
-      "type": "string",
-      "description": "Traversal direction (`in`, `out`, or `both`; defaults to `both`).",
-      "enum": [
-        "in",
-        "out",
-        "both"
-      ]
-    },
-    "hops": {
-      "type": "integer",
-      "description": "Maximum hop distance (`1` to `3`, defaults to `1`)."
-    },
-    "at": {
-      "type": "string",
-      "description": "Summary detail level for reached neighbors (`block`, `module`, or `symbol`; defaults to `symbol`).",
-      "enum": [
-        "block",
-        "module",
-        "symbol"
-      ]
+    "pin": {
+      "type": "boolean",
+      "description": "Optional pin flag (`true` to protect `node` from coarsening, `false` to release protection)."
     }
   },
   "required": [
-    "node"
+    "text"
   ]
 }
 ```
 
 Source: [`packages/experimental/tool-canvas/src/tools.ts`](../packages/experimental/tool-canvas/src/tools.ts)
 
-### `canvas_unfold`
-
-Unfold a code canvas node (`blk:*`, `mod:*`, `sym:*`, `seg:*`) to a chosen detail level: `boundary` (cross-block interface symbols), `block` (ETM contract), `module` (file signature skeleton), `symbol` (control-flow outline), or `source` (live numbered disk lines, optionally narrowed with `lines: [start, end]`).
-
-```json
-{
-  "type": "object",
-  "properties": {
-    "node": {
-      "type": "string",
-      "description": "Target canvas node ID (`blk:*`, `mod:*`, `sym:*`, or `seg:*`)."
-    },
-    "to": {
-      "type": "string",
-      "description": "Detail level (`block`, `boundary`, `module`, `symbol`, or `source`). Omit for the node kind default.",
-      "enum": [
-        "block",
-        "boundary",
-        "module",
-        "symbol",
-        "source"
-      ]
-    },
-    "lines": {
-      "type": "array",
-      "description": "Optional inclusive 1-based `[startLine, endLine]` window when unfolding to `source`.",
-      "items": {
-        "type": "integer"
-      }
-    },
-    "reason": {
-      "type": "string",
-      "description": "Concise explanation of why this node and detail level are needed now."
-    }
-  },
-  "required": [
-    "node",
-    "reason"
-  ]
-}
-```
-
-Source: [`packages/experimental/tool-canvas/src/tools.ts`](../packages/experimental/tool-canvas/src/tools.ts)
-
-### `canvas_view`
-
-Inspect the current multi-resolution canvas working set, pin or unpin an opened node against budget eviction, or record a durable investigation note.
-
-```json
-{
-  "type": "object",
-  "properties": {
-    "action": {
-      "type": "string",
-      "description": "Operation to perform (`inspect`, `pin`, `unpin`, or `note`; defaults to `inspect`).",
-      "enum": [
-        "inspect",
-        "pin",
-        "unpin",
-        "note"
-      ]
-    },
-    "node": {
-      "type": "string",
-      "description": "Target canvas node ID (required for `pin` and `unpin`; optional anchor for `note`)."
-    },
-    "note": {
-      "type": "string",
-      "description": "Investigation note text (required for `note`)."
-    }
-  }
-}
-```
-
-Source: [`packages/experimental/tool-canvas/src/tools.ts`](../packages/experimental/tool-canvas/src/tools.ts)
-
-Three read-only multi-resolution navigation tools over `ctx.canvas`: `canvas_search` locates nodes without dumping full files, `canvas_unfold` inspects block boundaries, module skeletons, symbol control-flow outlines, or numbered disk source lines, and `canvas_trace` follows multi-hop call, import, inheritance, and shared-resource hyperedges.
+Two multi-resolution code canvas tools over `ctx.canvas` and optional `ctx.canvasContext`: `canvas_focus` assembles a query-conditioned L4-to-L1 working slice in one step via Personalized PageRank, and `canvas_note` records hash-anchored architectural invariants or pins critical nodes against Epoch compaction.
 
 <a id="deepseek-aidsh-tool-bash-persistent"></a>
 

@@ -220,7 +220,7 @@ Every package below exports a Cordis plugin that a bundle patch can name in a Lo
 
 | Package | Config | Description |
 |---|---|---|
-| `@deepseek-ai/dsh-canvas-context` | yes | Multi-resolution code canvas runtime context controller, session projection, soft scheduler, and L4 edit guard (ctx.canvasContext) |
+| `@deepseek-ai/dsh-canvas-context` | yes | Multi-resolution code canvas runtime context controller, PPR soft attention field, and Epoch compaction scheduler (ctx.canvasContext) |
 | `@deepseek-ai/dsh-canvas-indexer` | yes | SQLite and multi-language static graph provider for the DeepSeek Harness code canvas (ctx.canvas) |
 | `@deepseek-ai/dsh-client-ui-canvas` | no | Interactive multi-resolution code canvas right-sidebar panel and Host Typert Remote (ctx.canvasPanel) |
 | `@deepseek-ai/dsh-cua` | no | Shared Computer Use application objects, authorization, and logged tool execution |
@@ -260,7 +260,7 @@ Every package below exports a Cordis plugin that a bundle patch can name in a Lo
 | `@deepseek-ai/dsh-skill-badge` | no | Bundled dsh badge skill provider for DeepSeek Harness |
 | `@deepseek-ai/dsh-terminal-panel` | yes | Persistent Agent terminals shown in the Web sidebar, plus read-only access to the user's terminals |
 | `@deepseek-ai/dsh-timeline` | yes | Replace Todo in long-running sessions with task trees, a live progress bar, and timed reports |
-| `@deepseek-ai/dsh-tool-canvas` | yes | Model-facing multi-resolution code canvas search, unfold, trace, fold, and view tools |
+| `@deepseek-ai/dsh-tool-canvas` | yes | Model-facing multi-resolution code canvas focus and note tools |
 | `@deepseek-ai/dsh-tool-ralph` | yes | Model-facing fresh-agent Ralph loop over the workflow and subagent seams |
 | `@deepseek-ai/dsh-tool-session-query` | yes | Workspace-authorized model-facing session history search, trace, and event read tools |
 | `@deepseek-ai/dsh-tool-terminal` | yes | Six model-facing persistent PTY tools with owner isolation and generic background-job integration |

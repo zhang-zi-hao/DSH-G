@@ -1,5 +1,5 @@
 ---
-description: "Runtime multi-resolution code canvas context controller (ctx.canvasContext) managing session projections, system-map injection, soft budget eviction, and L4 edit guards."
+description: "Runtime multi-resolution code canvas context controller (ctx.canvasContext) managing plugin-record projections, PPR soft attention, dynamic context map assembly, and Epoch compaction."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Implement `ctx.canvasContext` to bind the multi-resolution code canvas graph (`ctx.canvas`) into durable `Session` state and agent execution. `@deepseek-ai/dsh-canvas-context` registers the `canvasView` session projection (`canvas/snapshot` and `canvas/note`), injects a prefix-stable `canvas:map` system-prompt section, compacts superseded or folded `tool/result` surface nodes via `compaction/prune` + `SurfaceOp.replace`, enforces a soft working-set budget on `agent/pre-step`, guards blind edits on indexed files, rewrites oversized `read`/`grep` dumps to L2 module skeletons, and invalidates changed paths after edits.
+Implement `ctx.canvasContext` to bind the multi-resolution code canvas graph (`ctx.canvas`) into durable `Session` state and agent execution. `@deepseek-ai/dsh-canvas-context` registers the `canvasView` session projection over `plugin:canvas/snapshot` and `plugin:canvas/note` records, keeps `systemPrompt.section` immutable while assembling `<canvas-map>` into `systemPrompt.context` (`'system-prompt/assemble'`) with hysteresis, harvests Personalized PageRank (PPR) attention seeds from prompts, goals, native reads/edits, and shell stack traces, syncs `pwsh` and disk changes without step lag, and runs Epoch multi-resolution compaction.
 
 ## Table of Contents
 
@@ -33,12 +33,11 @@ Mount `@deepseek-ai/dsh-canvas-context` alongside `@deepseek-ai/dsh-canvas-index
 - id: canvas-context
   name: '@deepseek-ai/dsh-canvas-context'
   config:
-    budgetTokens: 12000
-    evictHighWatermark: 0.9
-    evictLowWatermark: 0.7
+    budgetTokens: 64000
+    epochTriggerTokens: 80000
+    evictLowWatermark: 0.55
+    evictCooldownSteps: 10
     refreshSummariesWhenIdle: true
-    editGuardMode: auto-unfold
-    rewriteThresholdTokens: 2000
 - id: tool-canvas
   name: '@deepseek-ai/dsh-tool-canvas'
 ```
@@ -55,19 +54,21 @@ The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-a
 <details>
 <summary>Implementation internals — click to expand</summary>
 
-- **Durable `canvasView` projection.** `src/projection.ts` registers a `stateVersion: 2` `SessionProjection` folding the required `canvas/snapshot` (whole-value state) and `canvas/note` events. Each entry records its payload carrier: the `tool/result` seq when committed, or the model `callId` recorded while the tool runs, resolved against the live surface by `toolCallId` when compaction is needed.
-- **Shadow-price surface compaction.** Folding or soft-evicting a tracked `tool/result` appends `compaction/prune` synchronously before the `SurfaceOp.replace` `tool/result`, matching `@deepseek-ai/dsh-compaction-tool-result-pruner`.
-- **Soft budget scheduling.** On `agent/pre-step` (`{ prepend: true }`), `enforceBudget` ranks unpinned entries by LRU recency, minimum graph distance from `focus`, and note-keyword relevance, starting above `evictHighWatermark × budgetTokens` and stopping at `evictLowWatermark × budgetTokens`. A `source` entry is demoted to its `module` skeleton or `symbol` outline, and that rendering replaces the payload in model context; when it would not be smaller, or the node is gone, the entry returns to `map`.
-- **L4 edit guard and output rewriting.** `tools/pre-execute` locates the lines a literal edit (`edit`, `str_replace_editor`) replaces and requires a `source` entry covering them; whole-file edits (`write`, `apply_patch`) require any `source` entry for the file. Auto-unfold opens an explicit line window on the innermost covering symbol, so large files never hit the single-unfold token cap; `tools/post-execute` and `tools/ptc-dispatch-log` rewrite oversized `read`/`grep` outputs on indexed files into L2 module skeletons, and successful edits queue their paths; every edit of a step is re-indexed in one `ctx.canvas.updatePaths` call at the next index read (pre-step, edit guard, or `read`/`grep` rewrite).
-- **Background summaries.** When `refreshSummariesWhenIdle` is on (default), each `agent/status` → `idle` starts at most one background `ctx.canvas.refreshSummaries` per workspace; updated summaries reach the model at the next step's map refresh. Without a provider summary model this makes no LLM calls.
-- **Focus distances.** Budget ranking uses one `ctx.canvas.distancesFrom` multi-source search from the focus instead of one search per focus/entry pair.
+- **Zero-intrusion `canvasView` projection.** `src/projection.ts` registers a `stateVersion: 3` `SessionProjection` folding `plugin:canvas/snapshot` (whole-value state) and `plugin:canvas/note` (hash-anchored notes) without adding members to core `SessionEventMap`.
+- **Static system prompt and `'system-prompt/assemble'` waterfall.** `canvas:map` registers on `systemPrompt.context` rather than `systemPrompt.section`, preserving `systemMessageCount = 1` across the entire Session while refreshing `<canvas-map>` with hysteresis only when the workspace index version or top-3 PPR focus shifts materially.
+- **Automatic PPR soft attention.** `src/attention.ts` harvests weighted `CanvasFocusSeed` signals from user prompts, active goals/todos, pinned nodes, hash-anchored notes, native `read`/`edit`/`write` calls, and compiler/runtime stack traces in `pwsh`/`bash`/`run_code` outputs without blocking native edits.
+- **Epoch multi-resolution compaction.** When total live prompt tokens or working-set tokens cross `epochTriggerTokens`, one batch sweep coarsens cold code unfolds to L2/L1 summaries plus anchored notes and compacts stale `pwsh`/`bash` and `grep`/`glob` `tool/result` payloads via `compaction/prune` + `SurfaceOp.replace`.
+- **Real-time disk and `pwsh` sync.** Successful edits, mutating shell commands, and `workspace/changes` events mark the workspace dirty and incrementally refresh `ctx.canvas` before the next model assembly.
+- **Session-routed idle summaries.** When `refreshSummariesWhenIdle` is enabled, `agent/status` → `idle` runs background `ctx.canvas.refreshSummaries` using the provider's configured route or the Session's active LLM route.
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | `CanvasContextServiceImpl`, lifecycle hooks, system map, and surface compaction |
-| [`src/projection.ts`](src/projection.ts) | `canvasView` Zod schema and `SessionProjection` definition |
-| [`src/scheduler.ts`](src/scheduler.ts) | LRU + graph-distance eviction planner and `<canvas-view>` / `<canvas-eviction>` formatters |
-| [`src/guards.ts`](src/guards.ts) | Edit-path extraction, L4 source-unfold check, and oversized `read`/`grep` rewriter |
+| [`src/index.ts`](src/index.ts) | `CanvasContextServiceImpl`, `'system-prompt/assemble'` waterfall, workspace sync, and Epoch compaction |
+| [`src/attention.ts`](src/attention.ts) | Multi-source PPR seed harvester across prompts, goals/todos, native tools, and stack traces |
+| [`src/projection.ts`](src/projection.ts) | `canvasView` Zod schema (`stateVersion: 3`) and `plugin:canvas/*` `SessionProjection` |
+| [`src/scheduler.ts`](src/scheduler.ts) | PPR + LRU + graph-distance eviction planner and `<canvas-view>` / `<canvas-eviction>` formatters |
+| [`src/guards.ts`](src/guards.ts) | Tool path extractors, mutating shell heuristics, and optional oversized `read`/`grep` rewriter |
+| [`src/trajectory.ts`](src/trajectory.ts) | Lossless `CanvasTrajectory` extractor over committed `plugin:canvas/*` records |
 
 </details>
 
@@ -77,8 +78,8 @@ The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-a
 ## Further Exploration
 
 - [Code canvas subsystem](../../../docs/subsystems/canvas.md) — shared types and generated Cordis API reference.
-- [`@deepseek-ai/dsh-canvas`](../canvas/README.md) — `CanvasService`, `CanvasContextService`, and session event declarations.
-- [`@deepseek-ai/dsh-tool-canvas`](../tool-canvas/README.md) — model-facing navigation, folding, and view inspection tools.
+- [`@deepseek-ai/dsh-canvas`](../canvas/README.md) — `CanvasService`, `CanvasContextService`, and `plugin:canvas/*` record declarations.
+- [`@deepseek-ai/dsh-tool-canvas`](../tool-canvas/README.md) — model-facing `canvas_focus` and `canvas_note` tools.
 
 -----
 
@@ -89,45 +90,45 @@ The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-a
 
 #### What the model sees
 
-When `enableSystemMap` is true and the Session's workspace is indexed, the model receives the deterministic L0/L1 `<canvas-map>` system-prompt section (`interpolate: false`).
+When `enableSystemMap` is true and the Session's workspace is indexed, the model receives the attention-ranked L0/L1 `<canvas-map>` context block via `systemPrompt.context`.
 
 ##### Code canvas system map
 
 ```markdown
-<canvas-map version="1" blocks="2" modules="4" symbols="12">
-blk:auth — Authentication session verification helpers.
-blk:billing — Billing invoice calculations.
+<canvas-map blocks="2">
+blk:auth [attn=0.62] — Authentication session verification helpers.
+blk:billing [attn=0.38] — Billing invoice calculations.
 </canvas-map>
 ```
 
 #### Token effect
 
-Proportional to the indexed repository's block and hyperedge count (typically a few hundred tokens for a medium repository) and fixed across turns between workspace edits.
+Bounded by the indexed workspace's block budget and delivered in the dynamic context message rather than mutating the static system message.
 
 #### KV Cache effect
 
-`canvas:map` omits the per-edit `v=`, `modules=`, and `symbols=` header counters, so body-only edits keep the section byte-identical; only changes to block contracts, dependencies, hyperedges, or summaries update it. The map is warmed on `agent/created`, so the first step already carries it.
+`systemPrompt.section` stays completely untouched (`systemMessageCount = 1`), and `<canvas-map>` applies hysteresis so minor internal edits do not churn the context prefix on every step.
 
 ### Tool results
 
 #### What the model sees
 
-Oversized `read` or `grep` outputs exceeding `rewriteThresholdTokens` on indexed files are replaced by their L2 module skeleton and symbol IDs. Blocked edits on indexed files without an active `source` unfold receive either a rejection notice (`editGuardMode: "reject"`) or the auto-unfolded numbered source (`editGuardMode: "auto-unfold"`). Folded or soft-evicted `tool/result` payloads are replaced in place via `SurfaceOp.replace`: by the coarser rendering when demoted, or by a one-line stub carrying the node's notes when returned to the map.
+Optional oversized `read` or `grep` outputs exceeding `rewriteThresholdTokens` (when configured > 0) are replaced by L2 module skeletons, while Epoch compaction replaces cold `canvas_focus`, `read`, `pwsh`/`bash`, and `grep`/`glob` `tool/result` payloads with coarser summaries and hash-anchored notes.
 
 #### Token effect
 
-Reduces working-set growth by preventing full-file dumps from entering conversation history and reclaiming shadowed `tool/result` spans before hard compaction triggers.
+Reclaims cold code and shell outputs in low-frequency Epoch batches (`epochTriggerTokens`, default `80000`) down to `evictLowWatermark`, preventing mid-turn context overflow.
 
 #### KV Cache effect
 
-Rewriting oversized tool outputs at `tools/post-execute` happens before logging so the append-only prefix stays intact; explicit `SurfaceOp.replace` compactions during `fold` or budget eviction invalidate cached tokens only from the replaced `tool/result` seq forward.
+Avoids high-frequency mid-history `SurfaceOp.replace` churn between Epoch sweeps so provider prefix caching stays intact across normal multi-step editing loops.
 
 ## Known Limitations and Deferred Work
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- **Single workspace per Session** — `canvas:map` and the L4 edit guard resolve the Session's current `ctx.workingDirectory`; multi-root workspaces require separate Sessions or explicit `canvas_unfold` calls.
-- **Payload compaction needs a carrier** — entries recorded without a `surfaceSeq` or `callId` (Host panel unfolds, direct service calls) update `canvasView` metadata and budget accounting only; nothing is replaced in model context for them.
+- **Single primary workspace per Session** — `canvas:map` and workspace sync resolve the Session's active `ctx.workingDirectory`; external sibling roots referenced by CMake or tsconfig imports are indexed through cross-root resolution under that primary workspace.
+- **Payload compaction needs a carrier** — entries recorded without a `surfaceSeq` or `callId` (Host panel actions, direct service calls) update `canvasView` metadata and attention scores without replacing historical `tool/result` messages.
 
 <a id="dev-note"></a>
 ### Dev Note

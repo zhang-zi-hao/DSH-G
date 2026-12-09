@@ -3,14 +3,14 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/experimental/tool-canvas/README.md
 /:
-  en: 49faa673295f73aa
-  zh: b11fc0044f350de2
+  en: f052247209f4e449
+  zh: 8b0739f7754f20c8
 /deepseek-ai-dsh-tool-canvas:
   en: 2f136d958aab3995
   zh: 70b7daf268e642d5
 /deepseek-ai-dsh-tool-canvas/summary:
-  en: df47e6080cc35718
-  zh: 26f9f4f9a3ad32a6
+  en: 1a79eb67b949e045
+  zh: 34ea0cd76860ee2f
 /deepseek-ai-dsh-tool-canvas/table-of-contents:
   en: d152484eb41ac6b4
   zh: 2f8a621b991260a1
@@ -18,17 +18,17 @@
   en: 244cab49fb9a6124
   zh: 91e7da4c0270ec11
 /deepseek-ai-dsh-tool-canvas/use-this-package/configuration:
-  en: e543d350141d3be4
-  zh: 949b7b0a84b4c276
+  en: fc3c90729ec4b1f6
+  zh: 4fd8beea019b9ae1
 /deepseek-ai-dsh-tool-canvas/use-this-package/tools-and-ui-cards:
-  en: ed6cea5a0b55951d
-  zh: 0ff5388f3d107155
+  en: 61d4605e4c81169b
+  zh: ecc403b252d9392c
 /deepseek-ai-dsh-tool-canvas/understand-the-implementation:
-  en: b425789b515b4a35
-  zh: bf76089184764d5c
+  en: 44865f14e1255aa3
+  zh: 1675b3e479e9451a
 /deepseek-ai-dsh-tool-canvas/further-exploration:
-  en: 2286541f8c8dc7e5
-  zh: 622f8e205013cc46
+  en: e30f12e07ff58dce
+  zh: 4320bdf0f7844ef7
 /deepseek-ai-dsh-tool-canvas/model-experience:
   en: 215e7ba838619b7b
   zh: a311da3843709f90
@@ -51,11 +51,11 @@
   en: 3039bc5e7a796b21
   zh: 6b7a9eaf69c9ea53
 /deepseek-ai-dsh-tool-canvas/model-experience/tool-schemas/what-the-model-sees:
-  en: 636b8c7c4b7978d4
-  zh: 0c155fbab91e6acb
+  en: c0cd9a70ff93bae6
+  zh: a646049a63db948b
 /deepseek-ai-dsh-tool-canvas/model-experience/tool-schemas/token-effect:
-  en: c19f9ed8377d602a
-  zh: e197881a045243a4
+  en: 7af1caa3d4308707
+  zh: d31aad9f62165c76
 /deepseek-ai-dsh-tool-canvas/model-experience/tool-schemas/kv-cache-effect:
   en: d98161c27dff22ca
   zh: 95b2958b0525c6dc
@@ -63,17 +63,17 @@
   en: beaabb79f229692a
   zh: 8573891441963be4
 /deepseek-ai-dsh-tool-canvas/model-experience/tool-results/what-the-model-sees:
-  en: b3751775312cb784
-  zh: 54a55c7d086f494d
+  en: 4e578e9102ac5237
+  zh: 239515b605292375
 /deepseek-ai-dsh-tool-canvas/model-experience/tool-results/token-effect:
-  en: 611c4b947a29ae89
-  zh: 05a27cdf5ef687f8
+  en: a47befb6a5a88e8d
+  zh: 985eaaf4775975bb
 /deepseek-ai-dsh-tool-canvas/model-experience/tool-results/kv-cache-effect:
   en: 3896edc8d35f36a1
   zh: 9d0c2a06b541988a
 /deepseek-ai-dsh-tool-canvas/known-limitations-and-deferred-work:
-  en: 926dfa272fccf27f
-  zh: 63c12f5755940846
+  en: 721954da6ab996b5
+  zh: 5c2c2d44fb03c782
 /deepseek-ai-dsh-tool-canvas/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 3bb0c20c93f16f98

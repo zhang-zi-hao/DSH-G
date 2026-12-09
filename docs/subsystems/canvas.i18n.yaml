@@ -3,8 +3,8 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/subsystems/canvas.md
 /code-canvas:
-  en: 7c140e2d0de0ec80
-  zh: 4c6bf6bf6b8bf661
+  en: 3c423a7236e584cc
+  zh: 3e5627d7792ebbc1
 /code-canvas/resolution-levels-and-graph-identity:
   en: 91c08acf9702be3f
   zh: 9370c226dd825a7b

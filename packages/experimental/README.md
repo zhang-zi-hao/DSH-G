@@ -95,12 +95,12 @@ Promotion requires a named product role, documented public behavior and limitati
 | [`forge-session`](forge-session/README.md) | Binds change requests to the Sessions that created, pushed, or tracked them | `ctx.forgeSession` |
 | [`client-ui-forge`](client-ui-forge/README.md) | GUI panel for a Session's Git checkout, worktrees, and bound pull requests | `ctx.forgePanel` |
 | [`forge-bundle`](forge-bundle/README.md) | Default-disabled pull request and worktree panel composition | — |
-| [`canvas`](canvas/README.md) | Multi-resolution code canvas capability seam and shared graph data structures | `ctx.canvas`, `ctx.canvasContext` |
+| [`canvas`](canvas/README.md) | Multi-resolution code canvas capability seam, PPR attention specs, and shared graph data structures | `ctx.canvas`, `ctx.canvasContext` |
 | [`canvas-bundle`](canvas-bundle/README.md) | Opt-in experimental multi-resolution code canvas bundle | — |
-| [`canvas-context`](canvas-context/README.md) | Runtime session projection, prefix-stable system map, soft budget eviction, and L4 edit guard | `ctx.canvasContext` |
-| [`canvas-indexer`](canvas-indexer/README.md) | Multi-language static code graph indexer and SQLite FTS5 store | `ctx.canvas` |
-| [`client-ui-canvas`](client-ui-canvas/README.md) | Interactive multi-resolution code canvas right-sidebar panel and Host Typert Remote | `ctx.canvasPanel` |
-| [`tool-canvas`](tool-canvas/README.md) | Model-facing multi-resolution code canvas search, unfold, trace, fold, and view tools | `ctx.tools` |
+| [`canvas-context`](canvas-context/README.md) | Session projection over `plugin:canvas/*`, attention-conditioned `<canvas-map>`, and Epoch compaction | `ctx.canvasContext` |
+| [`canvas-indexer`](canvas-indexer/README.md) | Cross-package static code graph indexer, PPR scorer, and SQLite FTS5 store | `ctx.canvas` |
+| [`client-ui-canvas`](client-ui-canvas/README.md) | Semantic-zoom Sugiyama DAG right-sidebar panel, attention heatmap, and Host Typert Remote | `ctx.canvasPanel` |
+| [`tool-canvas`](tool-canvas/README.md) | Model-facing `canvas_focus` and `canvas_note` multi-resolution navigation tools | `ctx.tools` |
 
 -----
 

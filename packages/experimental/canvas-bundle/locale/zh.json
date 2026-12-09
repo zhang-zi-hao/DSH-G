@@ -1,4 +1,4 @@
 {
   "title": "多分辨率代码画布",
-  "summary": "可选的多分辨率代码画布组合包，集成 SQLite 图索引、软预算调度、五项导航工具与交互式右侧栏面板。"
+  "summary": "可选的多分辨率代码画布组合包，集成 SQLite 图索引、Personalized PageRank 注意力、Epoch 上下文压缩与语义缩放右侧栏面板。"
 }

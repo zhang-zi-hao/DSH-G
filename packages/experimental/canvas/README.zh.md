@@ -34,11 +34,11 @@ kind: "package-reference"
   name: '@deepseek-ai/dsh-tool-canvas'
 ```
 
-调用方在调用 `search`、`unfold` 或 `trace` 之前，先通过 `resolveSearch`、`resolveUnfold` 与 `resolveTrace` 归一化可选输入。提供方拥有的上限（如检索命中数上限、单次展开 `L4` token 预算与追踪跳数边界）固定在已解析规格中，而不是隐藏为执行方法内部的回退默认值。
+调用方在调用 `search`、`unfold`、`trace`、`focus` 或 `computeAttention` 之前，先通过 `resolveSearch`、`resolveUnfold`、`resolveTrace`、`resolveFocus` 与 `resolveAttention` 归一化可选输入。提供方拥有的上限（如检索命中数上限、Personalized PageRank 阻尼系数、`focus` token 预算、单次展开 `L4` token 上限与追踪跳数边界）固定在已解析规格中，而不是隐藏为执行方法内部的回退默认值。
 
-`ensureIndexed(workspaceRoot)` 构建或增量刷新工作区图并返回 `CanvasIndexReport`。`updatePaths(workspaceRoot, changedPaths)` 重新评估已知变更文件，并在祖先区块的 Merkle `subtreeHash` 与 `summaryBasis` 不一致时将其摘要标记为 `~stale`。`refreshSummaries(workspaceRoot)` 在配置了 LLM 路由时自底向上刷新 `L1`（`blk:*`）与 `L0`（`sys:`）摘要。`getSnapshot(workspaceRoot)` 在固定 `version` 下返回确定性的 L0/L1 地图文本。浏览器端与共享类型消费方可直接导入 `@deepseek-ai/dsh-canvas/types`，无需把宿主依赖引入客户端产物。
+`ensureIndexed(workspaceRoot)` 构建或增量刷新工作区图并返回 `CanvasIndexReport`。`updatePaths(workspaceRoot, changedPaths)` 重新评估已知变更文件，并在祖先区块的 Merkle `subtreeHash` 与 `summaryBasis` 不一致时将其摘要标记为 `~stale`。`refreshSummaries(workspaceRoot, options)` 使用已配置或会话回退的 LLM 路由自底向上刷新 `L1`（`blk:*`）与 `L0`（`sys:`）摘要。`getSnapshot(workspaceRoot, options)` 返回按注意力排序的 L0/L1 地图文本，`getSubgraph(workspaceRoot, options)` 返回供语义缩放 UI 检查的分层 DAG 节点与带权边。浏览器端与共享类型消费方可直接导入 `@deepseek-ai/dsh-canvas/types`，无需把宿主依赖引入客户端产物。
 
-`CanvasContextService`（`ctx.canvasContext`）定义由 `SessionEventMap`（`canvas/snapshot`、`canvas/note`）与 `SessionProjectionMap['canvasView']` 支撑的运行时会话视图 seam。将 `@deepseek-ai/dsh-canvas-context` 与 `ctx.canvas` 提供方一同挂载，即可跨轮次跟踪已展开分辨率、折叠陈旧片段、执行 L4 编辑门禁并调度提示预算。
+`CanvasContextService`（`ctx.canvasContext`）定义由 `PluginRecordMap`（`plugin:canvas/snapshot`、`plugin:canvas/note`）与 `SessionProjectionMap['canvasView']` 支撑的运行时会话视图 seam。将 `@deepseek-ai/dsh-canvas-context` 与 `ctx.canvas` 提供方一同挂载，即可跨轮次跟踪 PPR 软注意力、经 `'system-prompt/assemble'` 组装 `<canvas-map>`、记录哈希锚定笔记并执行 Epoch 级多分辨率压缩。
 
 ### 失败与恢复
 
@@ -55,13 +55,13 @@ kind: "package-reference"
 本包承担 `ctx.canvas` 能力 seam 的 Service Definition 角色：
 
 - **可逆层级结构。** 每个父节点记录有序的 `members`（`CanvasNodeId`），保留从 `sys:` 逐级展开到 `blk:*`、`mod:*`、`sym:*`、`seg:*` 与实时 `L4` 源码窗口所需的分配映射。
-- **边界处显式请求／规格解析。** `CanvasSearchRequest`/`CanvasSearchSpec`、`CanvasUnfoldRequest`/`CanvasUnfoldSpec` 与 `CanvasTraceRequest`/`CanvasTraceSpec` 将调用方意图与提供方上限解耦。
-- **无宿主依赖的 `./types` 入口。** `src/types.ts` 仅使用 `@deepseek-ai/dsh-brand` 名义字符串类型，使客户端与宿主包共享一致的图与快照声明。
+- **边界处显式请求／规格解析。** `CanvasSearchRequest`/`CanvasSearchSpec`、`CanvasUnfoldRequest`/`CanvasUnfoldSpec`、`CanvasTraceRequest`/`CanvasTraceSpec`、`CanvasFocusRequest`/`CanvasFocusSpec` 与 `CanvasAttentionRequest`/`CanvasAttentionSpec` 将调用方意图与提供方上限解耦。
+- **无宿主依赖的 `./types` 入口。** `src/types.ts` 仅使用 `@deepseek-ai/dsh-brand` 名义字符串类型与 `PluginRecordMap` 声明合并，使客户端与宿主包共享一致的图与快照声明。
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | 抽象 `CanvasService` 定义与 Cordis `Context.canvas` 声明 |
-| [`src/types.ts`](src/types.ts) | 多分辨率节点、接口约定、边、超边与请求／规格类型 |
+| [`src/index.ts`](src/index.ts) | 抽象 `CanvasService` 与 `CanvasContextService` 定义及 Cordis 声明 |
+| [`src/types.ts`](src/types.ts) | 多分辨率节点、接口约定、边、PPR 注意力、子图与 `plugin:canvas/*` 记录类型 |
 | [`src/error.ts`](src/error.ts) | `CanvasError` 类与 `CanvasErrorCode` 联合类型 |
 
 </details>
@@ -72,16 +72,16 @@ kind: "package-reference"
 ## 深入探索
 
 - [代码画布子系统](../../../docs/subsystems/canvas.zh.md)——共享数据结构与生成的 Cordis API 参考。
-- [`@deepseek-ai/dsh-canvas-indexer`](../canvas-indexer/README.zh.md)——实现 `ctx.canvas` 的 SQLite 与多语言静态图提供方。
-- [`@deepseek-ai/dsh-canvas-context`](../canvas-context/README.zh.md)——实现 `ctx.canvasContext` 的运行时会话投影、系统地图注入、软调度器与编辑门禁。
-- [`@deepseek-ai/dsh-tool-canvas`](../tool-canvas/README.zh.md)——基于 `ctx.canvas` 与 `ctx.canvasContext` 的面向模型检索、展开、追踪、折叠与视图工具。
+- [`@deepseek-ai/dsh-canvas-indexer`](../canvas-indexer/README.zh.md)——实现 `ctx.canvas` 的 SQLite、多语言静态图与 PPR 提供方。
+- [`@deepseek-ai/dsh-canvas-context`](../canvas-context/README.zh.md)——实现 `ctx.canvasContext` 的运行时会话投影、PPR 注意力采集、系统地图组装与 Epoch 压缩器。
+- [`@deepseek-ai/dsh-tool-canvas`](../tool-canvas/README.zh.md)——基于 `ctx.canvas` 与 `ctx.canvasContext` 的面向模型 `canvas_focus` 与 `canvas_note` 工具。
 
 -----
 
 <a id="model-experience"></a>
 ## 模型体验
 
-间接，通过 `dsh-tool-canvas` 将已解析的检索、展开与追踪操作暴露为面向模型的工具并渲染其结果。
+间接，通过 `dsh-tool-canvas` 与 `dsh-canvas-context` 将已解析的 `focus`、`computeAttention` 与笔记操作暴露给模型并渲染其结果。
 
 #### KV Cache 影响
 
@@ -92,7 +92,7 @@ kind: "package-reference"
 <a id="known-limitations-and-deferred-work"></a>
 
 - **单上下文单一提供方**——`CanvasService` 注册在 `ctx.canvas`、`CanvasContextService` 注册在 `ctx.canvasContext`，因此一个 Cordis 上下文同时只挂载一个活动图提供方与一套运行时上下文策略；多语言支持由图提供方内部承载，而非并列多个 `ctx.canvas` 实例。
-- **会话视图策略与图存储解耦**——`dsh-canvas` 声明 `canvas/snapshot` 与 `canvas/note` 会话事件、`canvasView` 投影类型及 `CanvasContextService` 接口，而不将图存储提供方与提示预算调度或压缩策略耦合。
+- **会话视图策略与图存储解耦**——`dsh-canvas` 声明 `plugin:canvas/snapshot` 与 `plugin:canvas/note` 插件记录、`canvasView` 投影类型及 `CanvasContextService` 接口，而不将图存储提供方与提示组装或 Epoch 压缩耦合。
 
 <a id="dev-note"></a>
 ### 开发备注

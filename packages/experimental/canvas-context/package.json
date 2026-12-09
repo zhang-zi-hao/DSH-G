@@ -1,6 +1,6 @@
 {
   "name": "@deepseek-ai/dsh-canvas-context",
-  "description": "Multi-resolution code canvas runtime context controller, session projection, soft scheduler, and L4 edit guard (ctx.canvasContext)",
+  "description": "Multi-resolution code canvas runtime context controller, PPR soft attention field, and Epoch compaction scheduler (ctx.canvasContext)",
   "version": "0.2.3-alpha.2",
   "publishConfig": {
     "access": "public"
@@ -33,7 +33,6 @@
   "license": "MIT",
   "dependencies": {
     "@deepseek-ai/dsh-brand": "workspace:*",
-    "@deepseek-ai/dsh-util-values": "workspace:*",
     "@deepseek-ai/schemastery": "workspace:~",
     "zod": "4.6.6"
   },
@@ -57,6 +56,7 @@
     "@deepseek-ai/dsh-canvas-indexer": "workspace:*",
     "@deepseek-ai/dsh-compaction": "workspace:*",
     "@deepseek-ai/dsh-fs-local": "workspace:*",
+    "@deepseek-ai/dsh-goal": "workspace:*",
     "@deepseek-ai/dsh-llm": "workspace:*",
     "@deepseek-ai/dsh-scope": "workspace:*",
     "@deepseek-ai/dsh-session": "workspace:*",
@@ -65,7 +65,9 @@
     "@deepseek-ai/dsh-token-meter": "workspace:*",
     "@deepseek-ai/dsh-tool-executor-native": "workspace:*",
     "@deepseek-ai/dsh-tool-executor-ptc": "workspace:*",
+    "@deepseek-ai/dsh-tool-todo": "workspace:*",
     "@deepseek-ai/dsh-tools": "workspace:*",
-    "@deepseek-ai/dsh-working-directory": "workspace:*"
+    "@deepseek-ai/dsh-working-directory": "workspace:*",
+    "@deepseek-ai/dsh-workspace-changes": "workspace:*"
   }
 }

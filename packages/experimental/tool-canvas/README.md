@@ -1,5 +1,5 @@
 ---
-description: "Model-facing multi-resolution code canvas search, unfold, and trace tools over ctx.canvas."
+description: "Model-facing multi-resolution code canvas focus and note primitives over ctx.canvas and ctx.canvasContext."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Expose `ctx.canvas` and optional `ctx.canvasContext` to the model through five orthogonal navigation and view-management tools—`canvas_search`, `canvas_unfold`, `canvas_trace`, `canvas_fold`, and `canvas_view`—plus a fixed system-prompt guidance section. `@deepseek-ai/dsh-tool-canvas` lets an agent locate blocks, modules, and symbols without dumping entire files into context, inspect cross-block `boundary` contracts or `L3` control-flow outlines, drill down to numbered `L4` source windows on demand, follow edges across modules, fold finished spans back to coarser summaries, and inspect or pin the active working set.
+Expose `ctx.canvas` and optional `ctx.canvasContext` to the model through two high-level primitives—`canvas_focus` and `canvas_note`—plus a static system-prompt guidance section and bundled `canvas-navigation` skill. `@deepseek-ai/dsh-tool-canvas` lets an agent assemble a query-conditioned multi-resolution working slice (focal `L4` source spans plus connected `L3`/`L2`/`L1` outlines and contracts via Personalized PageRank) in one step, and anchor verified architectural invariants or pin critical nodes so they survive Epoch compaction.
 
 ## Table of Contents
 
@@ -39,6 +39,8 @@ Mount `@deepseek-ai/dsh-tool-canvas` alongside `@deepseek-ai/dsh-canvas-indexer`
 | Field | Default | Meaning |
 |---|---|---|
 | `timeoutMs` | `30000` | Cooperative deadline in milliseconds attached to each canvas tool call |
+| `defaultBudgetTokens` | `3200` | Default token budget allocated per `canvas_focus` working slice |
+| `maxFocusLevel` | `"source"` | Finest resolution level (`block`, `boundary`, `module`, `symbol`, or `source`) returned by `canvas_focus` |
 | `defaultWorkspaceRoot` | — | Fallback workspace path when invoked outside an Agent session without `ctx.workingDirectory` |
 
 The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-tool-canvas) lists every accepted configuration field.
@@ -47,11 +49,8 @@ The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-a
 
 | Tool | Model output and UI presentation |
 |---|---|
-| `canvas_search` | Ranked `blk:*`, `mod:*`, `sym:*`, and `seg:*` hits with reasons and one-line previews; generic search card |
-| `canvas_unfold` | `block`, `boundary` (ILM), `module` (L2 skeleton), `symbol` (L3 outline), or `source` (L4 numbered disk lines, rendered as a syntax-highlighted `read` card in Host UIs); oversized unwindowed `source` calls return segment guidance |
-| `canvas_trace` | 1–3 hop read-only traversal over `calls`, `imports`, `inherits`, `dataflow`, `tests`, or `hyper` edges; generic trace summary card |
-| `canvas_fold` | Collapses an opened node to a coarser level or back to the system map via `ctx.canvasContext`, reclaiming working-set tokens and optionally recording a durable note; generic fold card |
-| `canvas_view` | Inspects opened nodes, focus, notes, and budget utilization, pins or unpins nodes against eviction, or records a note via `ctx.canvasContext`; generic view card |
+| `canvas_focus` | Query-conditioned Personalized PageRank slice combining focal `L4` numbered source lines with connected `L3` symbol outlines, `L2` module skeletons, and `L1` block contracts within `budgetTokens`; syntax-highlighted `read` card when a focal source file is present |
+| `canvas_note` | Hash-anchored durable architectural note (`plugin:canvas/note`) and optional node pin/unpin against Epoch compaction via `ctx.canvasContext`; generic note card |
 
 -----
 
@@ -61,13 +60,14 @@ The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-a
 <details>
 <summary>Implementation internals — click to expand</summary>
 
-Each tool resolves the active workspace directory from `ctx.workingDirectory.get(exec.agent.session)`, validates model arguments (`ToolArgsError` on blank strings or out-of-range windows/hops), builds an explicit spec via `ctx.canvas.resolve*`, and executes with `exec.signal`. All Host card presenters in `src/presentation.ts` are pure functions of tool arguments and persisted `presentationMeta`.
+Each tool resolves the active workspace directory from `ctx.workingDirectory.get(exec.agent.session)`, validates model arguments (`ToolArgsError` on blank queries/targets or empty notes without a pin change), builds an explicit `CanvasFocusSpec` via `ctx.canvas.resolveFocus`, and executes cooperatively with `exec.signal`. All Host card presenters in `src/presentation.ts` are pure functions of tool arguments and persisted `presentationMeta`.
 
 | File | Role |
 |---|---|
 | [`src/index.ts`](src/index.ts) | Plugin entry (`name`, `inject`, `Config`, `apply`) |
-| [`src/tools.ts`](src/tools.ts) | Tool schemas, argument validation, `ctx.canvas` calls, and model-facing formatters |
+| [`src/tools.ts`](src/tools.ts) | `canvas_focus` and `canvas_note` schemas, validation, and model-facing formatters |
 | [`src/presentation.ts`](src/presentation.ts) | Pure `presentCall` / `presentResult` Host cards and `presentationMeta` projectors |
+| [`src/skill.ts`](src/skill.ts) | Optional `canvas-navigation` skill registration when `ctx.skills` is mounted |
 
 </details>
 
@@ -79,7 +79,7 @@ Each tool resolves the active workspace directory from `ctx.workingDirectory.get
 - [Generated tool catalog](../../../docs/tool-catalog.md#deepseek-aidsh-tool-canvas) — exact schemas exposed to the model.
 - [Code canvas subsystem](../../../docs/subsystems/canvas.md) — `ctx.canvas` types and service reference.
 - [`@deepseek-ai/dsh-canvas`](../canvas/README.md) — abstract capability seam.
-- [`@deepseek-ai/dsh-canvas-indexer`](../canvas-indexer/README.md) — multi-language SQLite graph provider.
+- [`@deepseek-ai/dsh-canvas-indexer`](../canvas-indexer/README.md) — multi-language SQLite graph and PPR provider.
 
 -----
 
@@ -95,7 +95,7 @@ The model receives one fixed multi-resolution navigation guidance section (`inte
 ##### Code canvas navigation guidance
 
 ```markdown
-Use canvas_search to locate blocks, modules, or symbols by identifier, path, or keywords without dumping full files. Use canvas_unfold to inspect a block boundary (to: "boundary"), module skeleton (to: "module"), symbol control-flow outline (to: "symbol"), or exact numbered source lines (to: "source" with lines: [start, end]). Summaries and outlines guide navigation only; always unfold target lines to "source" before asserting exact implementation details or editing code, and use canvas_trace to follow call, import, inheritance, or shared-state edges across modules. Use canvas_fold to collapse finished nodes back to coarser summaries (optionally leaving a durable note) and canvas_view to inspect the working set, pin critical nodes, or record investigation notes.
+Orient from `<canvas-map>` first to identify relevant `blk:*` blocks and dependency edges before issuing broad file searches. For cross-file exploration, symbol tracing, or unfamiliar subsystems, call `canvas_focus` to retrieve focal L4 source lines together with connected L3/L2/L1 structural context in one step; batch independent `canvas_focus` queries in parallel when spanning multiple areas. Use `read` (with `offset`/`limit` on large files), `grep`, `edit`, and shell tools directly whenever you already know the target path or command. Always inspect target L4 source lines (via `canvas_focus` or `read`) before asserting exact implementation details, and call `canvas_note` to anchor verified cross-module invariants so they survive context compaction.
 ```
 
 #### Token effect
@@ -110,11 +110,11 @@ Prefix-stable while the plugin remains mounted.
 
 #### What the model sees
 
-The model sees the generated [`canvas_search`, `canvas_unfold`, `canvas_trace`, `canvas_fold`, and `canvas_view` schemas](../../../docs/tool-catalog.md#deepseek-aidsh-tool-canvas).
+The model sees the generated [`canvas_focus` and `canvas_note` schemas](../../../docs/tool-catalog.md#deepseek-aidsh-tool-canvas).
 
 #### Token effect
 
-Five fixed canvas tool schemas are included on every request while visible.
+Two fixed canvas tool schemas are included on every request while visible.
 
 #### KV Cache effect
 
@@ -124,11 +124,11 @@ Prefix-stable while tool visibility and definitions remain unchanged.
 
 #### What the model sees
 
-Each successful call appends one plain-text block containing ranked node previews, rendered block/module/symbol/source representations, or multi-hop neighbor summaries. Unwindowed `source` unfolds exceeding the provider's `maxSourceTokens` budget return a compact outline plus `seg:*@k` segment suggestions instead of raw source.
+`canvas_focus` appends one `<canvas-focus ...>` working slice graded by Personalized PageRank attention from focal `L4` source down to connected `L1` contracts; `canvas_note` appends a concise confirmation of recorded notes and pin transitions.
 
 #### Token effect
 
-Results are data-dependent and bounded by provider search-hit, trace-neighbor, and single-unfold `maxSourceTokens` caps; they remain in logged tool history until pruned or compacted.
+Each `canvas_focus` slice is bounded by `budgetTokens` (default `3200`) and provider caps, staying in logged history until Epoch compaction coarsens cold slices.
 
 #### KV Cache effect
 
@@ -138,8 +138,8 @@ Append-only tool results follow the reusable request prefix and do not invalidat
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- **`canvas_fold` and `canvas_view` require `ctx.canvasContext`** — when `@deepseek-ai/dsh-canvas-context` is not mounted or a call runs outside an Agent Session, `canvas_fold` and `canvas_view` fail explicitly with `ToolContextUnavailableError`, while `canvas_search`, `canvas_unfold`, and `canvas_trace` continue to work directly against `ctx.canvas`.
-- **Host-only specialized read cards** — `presentResult` upgrades `L4` source unfolds to `card: 'read'` for Host consumers, while Web Client conversation rows use the generic tool card until the Client canvas plugin registers a keyed view.
+- **`canvas_note` requires `ctx.canvasContext`** — when `@deepseek-ai/dsh-canvas-context` is not mounted or a call runs outside an Agent Session, `canvas_note` fails explicitly with `ToolContextUnavailableError`, while `canvas_focus` continues to execute directly against `ctx.canvas`.
+- **Host-only specialized read cards** — `presentFocusResult` upgrades single-file focal `L4` slices to `card: 'read'` for Host consumers, while Web Client conversation rows use the generic tool card alongside the interactive right-sidebar canvas tab.
 
 <a id="dev-note"></a>
 ### Dev Note

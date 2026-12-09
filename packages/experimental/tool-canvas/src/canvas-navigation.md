@@ -1,27 +1,25 @@
 ---
 name: canvas-navigation
-description: Multi-resolution code canvas navigation workflow for large-codebase comprehension and cross-file edits. Use when exploring multiple files, auditing architecture, or editing indexed source files with canvas_* tools active.
+description: Multi-resolution code canvas navigation workflow for large-codebase comprehension and cross-file edits. Use when exploring multiple files, auditing architecture, or editing indexed source files with canvas_focus and canvas_note active.
 ---
 
 # Multi-Resolution Code Canvas Navigation
 
-Follow this zoom-in / edit / fold-back workflow whenever the `<canvas-map>` and `canvas_*` tools are active:
+Follow this orient / focus / verify / anchor workflow whenever `<canvas-map>`, `canvas_focus`, and `canvas_note` are active:
 
-## 1. Orient from `<canvas-map>` (L0/L1) First
-- Read `<canvas-map>` in the system prompt before issuing any search or file read.
-- Identify the relevant `blk:*` blocks and their `deps:` edges instead of running broad `glob` or `read` calls.
+## 1. Orient from `<canvas-map>` First
+- Inspect `<canvas-map>` in the runtime context before running broad directory listings or blind text searches.
+- Use ranked `blk:*` blocks, attention scores, and `deps:` edges to identify the owning subsystem and upstream/downstream neighbors.
 
-## 2. Locate with `canvas_search` and `canvas_trace` (Not Broad `grep`/`read`)
-- Use `canvas_search(query)` to find exact `mod:*` / `sym:*` node IDs and line ranges without dumping file bodies.
-- Use `canvas_trace(node, edge: "calls" | "imports" | "inherits" | "hyper", depth: 1..2)` to trace cross-module relationships instead of opening intermediate files.
-- Prefer `canvas_unfold(node, to: "module")` (L2 skeleton) or `canvas_unfold(node, to: "symbol")` (L3 control-flow outline) when auditing structure, exports, or call-site patterns across multiple files.
+## 2. Assemble Slices in One Step with `canvas_focus`
+- Call `canvas_focus(query)` with a symbol name, relative path, stack-trace diagnostic, or node ID (`blk:*`, `mod:*`, `sym:*`) to retrieve focal L4 source lines together with connected L3/L2/L1 neighbor signatures in a single step.
+- Batch independent `canvas_focus` calls in parallel when tracing across distinct subsystems.
+- Narrow to a known line range with `lines: [startLine, endLine]` or adjust `hops` (`1`–`3`) when auditing deep dependency chains.
 
-## 3. Unfold Targeted L4 Source Before Asserting or Editing
-- Summaries and skeletons guide navigation only; always call `canvas_unfold(node, to: "source", lines: [start, end])` for the exact lines you need to verify or edit.
-- For large files or functions, unfold only the target symbol or a tight `lines: [start, end]` window (or `seg:*@k` segments) rather than full-file `read`.
-- When batching reads across independent files, call multiple targeted `canvas_unfold` calls in parallel in one step to keep total step count low.
+## 3. Combine Naturally with Native `read`, `grep`, `edit`, and Shell Tools
+- Use `read` (with `offset`/`limit` on large files), `grep`, `edit`, and shell tools directly whenever you already know the exact file path, literal pattern, or verification command.
+- Summaries and skeletons guide navigation only; always inspect exact L4 source lines via `canvas_focus` or `read` before asserting implementation details or making edits.
 
-## 4. Fold Back with Durable Notes (`canvas_fold`)
-- As soon as you finish inspecting or editing a module/symbol and no longer need its raw source lines in working context, call `canvas_fold(node, note: "<concise factual finding or edit summary>")`.
-- Folding immediately replaces the old `tool/result` source payload in model context with a compact stub plus your durable `note`, keeping context small and KV-cache-friendly while preserving every verified fact.
-- Use `canvas_view(action: "pin", node)` only for the 1–2 central files you will edit repeatedly across several steps.
+## 4. Anchor Verified Invariants with `canvas_note`
+- Call `canvas_note(text, node?, pin?)` to record verified cross-module contracts, subtle invariants, or root-cause findings anchored to a node's AST hash.
+- Set `pin: true` only on the 1–2 central nodes you will revisit across a long multi-step investigation so Epoch compaction preserves their finest detail.

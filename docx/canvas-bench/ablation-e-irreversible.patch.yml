@@ -1,7 +1,11 @@
-# Ablation Variant E: Aggressive eviction / tight budget (2000 tok) to measure eviction vs KV-cache trade-off.
+# Ablation Variant E: Irreversible coarsening (forbids L4 source expansion in `canvas_focus`
+# and summarizes unwindowed `read` outputs to L2 skeletons to isolate reversible L4 zoom-in value).
+- id: tool-canvas
+  name: '@deepseek-ai/dsh-tool-canvas'
+  config:
+    maxFocusLevel: 'symbol'
+
 - id: canvas-context
   name: '@deepseek-ai/dsh-canvas-context'
   config:
-    budgetTokens: 2000
-    evictHighWatermark: 0.9
-    evictLowWatermark: 0.7
+    rewriteThresholdTokens: 1

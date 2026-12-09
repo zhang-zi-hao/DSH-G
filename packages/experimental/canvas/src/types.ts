@@ -1,5 +1,6 @@
 /**
- * Multi-resolution code canvas data structures, branded identifiers, and request/spec records.
+ * Multi-resolution code canvas data structures, branded identifiers, plugin record declarations,
+ * and request/spec contracts.
  *
  * All types in this module are pure JSON-serializable data structures with no Host runtime dependencies,
  * allowing both Host providers/consumers and Client UI panels to import `@deepseek-ai/dsh-canvas/types`.
@@ -10,6 +11,12 @@
 import type { Branded } from '@deepseek-ai/dsh-brand'
 import type { SessionSeq } from '@deepseek-ai/dsh-session/types'
 import type {} from '@deepseek-ai/dsh-session-projection/types'
+
+/** Plugin record name carrying a complete post-change {@link CanvasViewState}. */
+export const CANVAS_SNAPSHOT_RECORD = 'plugin:canvas/snapshot' as const
+
+/** Plugin record name carrying a durable investigation note. */
+export const CANVAS_NOTE_RECORD = 'plugin:canvas/note' as const
 
 /**
  * Stable SCIP-inspired node identifier (`sys:`, `blk:<name>`, `mod:<path>`, `sym:<path>#<qualname>`,
@@ -29,7 +36,7 @@ export type CanvasLod = 0 | 1 | 2 | 3 | 4
 /** Structural kind of a node in the multi-resolution code graph. */
 export type CanvasNodeKind = 'system' | 'block' | 'module' | 'class' | 'function' | 'segment'
 
-/** Named resolution target accepted by model-facing unfold and trace operations. */
+/** Named resolution target accepted by model-facing unfold, focus, and trace operations. */
 export type CanvasUnfoldLevel = 'block' | 'boundary' | 'module' | 'symbol' | 'source'
 
 /** Resolution level accepted by read-only multi-hop neighbor traces. */
@@ -60,9 +67,22 @@ export interface CanvasSourceSpan {
   readonly endLine: number
 }
 
+/** Static build, lint, typecheck, or test entry point discovered from workspace manifests without spawning subprocesses. */
+export interface CanvasProjectCheck {
+  /** Command argument vector (for example `['pnpm', 'run', 'test']` or `['cargo', 'test']`). */
+  readonly argv: readonly string[]
+  /** Workspace-relative POSIX working directory (`'.'` for workspace root, or `'packages/foo'`). */
+  readonly cwd: string
+  /** Workspace-relative POSIX path to the manifest declaring this check (`'package.json'`, `'Cargo.toml'`). */
+  readonly source: string
+  /** Optional workspace-relative POSIX path to the manifest or lockfile that determined the package manager. */
+  readonly managerSource?: string
+}
+
 /**
  * Extracted interface contract for an L1 block (ETM analogue): describes external responsibilities,
- * public entry points, side effects, cross-block dependencies, invariants, and boundary symbols.
+ * public entry points, side effects, cross-block dependencies, invariants, boundary symbols,
+ * and statically discovered verification commands.
  */
 export interface CanvasBlockContract {
   /** Concise statement of what the block owns. */
@@ -81,6 +101,10 @@ export interface CanvasBlockContract {
   readonly invariants: readonly string[]
   /** Symbols inside this block with incoming or outgoing cross-block edges (used for ILM `boundary` unfold). */
   readonly boundarySymbols: readonly CanvasNodeId[]
+  /** Static verification commands (test, check, build, lint, typecheck) discovered for this block's manifest hierarchy. */
+  readonly checks?: readonly CanvasProjectCheck[]
+  /** Static manifest or lockfile diagnostics preventing unambiguous check discovery. */
+  readonly checkIssues?: readonly string[]
 }
 
 /** Durable working note attached to a canvas node by an agent or human operator. */
@@ -107,7 +131,7 @@ export interface CanvasNodeRepr {
   readonly outline?: string
 }
 
-/** Estimated token counts per discrete LOD (`0` through `4`), keyed by numeric string or LOD index. */
+/** Estimated token counts per discrete LOD (`0` through `4`), keyed by LOD index. */
 export interface CanvasTokenEstimates {
   /** L0 system entry token estimate. */
   readonly l0?: number
@@ -149,7 +173,7 @@ export interface CanvasNode {
   readonly summaryBasis?: string
   /** Whether an existing summary is stale relative to `subtreeHash`. */
   readonly stale: boolean
-  /** Canonical programming language identifier (`typescript`, `javascript`, `python`, `go`, `rust`, `c`, `cpp`). */
+  /** Canonical programming language identifier (`typescript`, `javascript`, `python`, `go`, `rust`, `c`, `cpp`, `cmake`). */
   readonly language?: string
   /** Working notes attached to this node. */
   readonly notes: readonly CanvasNote[]
@@ -235,12 +259,128 @@ export interface CanvasWorkspaceSnapshot {
   readonly workspaceRoot: string
   /** Current monotonic index version. */
   readonly version: number
-  /** Rendered L0/L1 system map text, deterministic for a fixed `version`. */
+  /** Rendered L0/L1 system map text, ranked by attention and topological centrality. */
   readonly mapText: string
   /** Estimated token count of `mapText`. */
   readonly mapTokens: number
   /** Node identifiers whose summaries are currently marked `~stale`. */
   readonly staleNodes: readonly CanvasNodeId[]
+}
+
+/** Ancestor breadcrumb step inside a {@link CanvasSubgraph}. */
+export interface CanvasSubgraphCrumb {
+  /** Ancestor or active scope node identifier. */
+  readonly id: CanvasNodeId
+  /** Short human-readable label. */
+  readonly name: string
+  /** Structural kind of the ancestor node. */
+  readonly kind: CanvasNodeKind
+  /** Numeric LOD level of the ancestor node. */
+  readonly level: CanvasLod
+}
+
+/** Hierarchical compound subgraph for semantic zoom drill-down (`sys:` -> `blk:*` -> `mod:*` -> `sym:*`). */
+export interface CanvasSubgraph {
+  /** Workspace index version observed by the query. */
+  readonly indexVersion: number
+  /** Active container node identifier (`sys:`, `blk:*`, `mod:*`, or `sym:*`). */
+  readonly scope: CanvasNodeId
+  /** Ordered ancestor chain from `sys:` down to `scope`. */
+  readonly breadcrumbs: readonly CanvasSubgraphCrumb[]
+  /** Direct child nodes inside `scope` (plus any external boundary peers when applicable). */
+  readonly nodes: readonly CanvasNode[]
+  /** Directed edges connecting `nodes`. */
+  readonly edges: readonly CanvasEdge[]
+  /** Aggregated cross-block links when `scope === 'sys:'` or `scope` is a `blk:*`. */
+  readonly blockLinks: readonly CanvasBlockLink[]
+}
+
+/** Weighted query seed fed into Personalized PageRank (PPR) spreading activation. */
+export interface CanvasFocusSeed {
+  /** Explicit canvas node identifier when known (`sym:*`, `mod:*`, `blk:*`). */
+  readonly node?: CanvasNodeId
+  /** Free-text symbol, file path, or error query matched into graph nodes when `node` is omitted. */
+  readonly query?: string
+  /** Positive relative seed weight (`> 0`, defaults to `1`). */
+  readonly weight?: number
+}
+
+/** Caller-supplied multi-resolution focus slice request before provider defaults and caps are applied. */
+export interface CanvasFocusRequest {
+  /** Workspace directory whose index is queried. */
+  readonly workspaceRoot: string
+  /** Primary task, symbol, path, or diagnostic query driving spreading activation. */
+  readonly query: string
+  /** Optional additional explicit node or lexical seeds. */
+  readonly seeds?: readonly CanvasFocusSeed[]
+  /** Optional token budget for the assembled multi-resolution slice. */
+  readonly budgetTokens?: number
+  /** Optional neighborhood expansion radius (`1` to `3`, defaults to `2`). */
+  readonly hops?: number
+  /** Optional finest detail ceiling (defaults to `'source'`; set `'symbol'` to forbid L4 source expansion). */
+  readonly maxLevel?: CanvasUnfoldLevel
+  /** Optional explicit 1-based `[startLine, endLine]` window when `query` names a single module/symbol. */
+  readonly lines?: readonly [number, number]
+}
+
+/** Validated multi-resolution focus slice specification with provider defaults and caps applied. */
+export interface CanvasFocusSpec {
+  /** Canonical or trimmed workspace root path. */
+  readonly workspaceRoot: string
+  /** Trimmed non-empty query string. */
+  readonly query: string
+  /** Normalized focus seeds. */
+  readonly seeds: readonly CanvasFocusSeed[]
+  /** Clamped positive token budget for the rendered slice. */
+  readonly budgetTokens: number
+  /** Clamped hop count (`1 <= hops <= maxHops`). */
+  readonly hops: number
+  /** Maximum permitted detail level for focal nodes. */
+  readonly maxLevel: CanvasUnfoldLevel
+  /** Single-node L4 source token cap inherited from the provider. */
+  readonly maxSourceTokens: number
+  /** Validated inclusive `[startLine, endLine]` window when supplied. */
+  readonly lines?: readonly [number, number]
+}
+
+/** One node entry rendered inside a {@link CanvasFocusResult} multi-resolution frustum slice. */
+export interface CanvasFocusSliceItem {
+  /** Node identifier included in the slice. */
+  readonly node: CanvasNodeId
+  /** Structural kind of the node. */
+  readonly kind: CanvasNodeKind
+  /** Resolution level rendered for this node (`source`, `symbol`, `boundary`, `module`, or `block`). */
+  readonly level: CanvasUnfoldLevel
+  /** Hop distance from the primary seed set (`0` for focal seeds). */
+  readonly hop: number
+  /** Normalized Personalized PageRank attention score in `[0, 1]`. */
+  readonly attention: number
+  /** Estimated token footprint of `text`. */
+  readonly estimatedTokens: number
+  /** Rendered representation text at `level`. */
+  readonly text: string
+  /** Backing file span when applicable. */
+  readonly span?: CanvasSourceSpan
+}
+
+/** Canonical output of a 1-step query-conditioned multi-resolution focus operation (`canvas_focus`). */
+export interface CanvasFocusResult {
+  /** Workspace index version observed by the focus query. */
+  readonly indexVersion: number
+  /** Normalized query string. */
+  readonly query: string
+  /** Top focal node identifiers ordered by descending attention score. */
+  readonly focusNodes: readonly CanvasNodeId[]
+  /** Normalized Personalized PageRank attention distribution (`nodeId -> score in [0, 1]`). */
+  readonly attention: Readonly<Record<string, number>>
+  /** Multi-resolution slice items ordered from focal L4/L3 nodes outward to L2/L1 context. */
+  readonly items: readonly CanvasFocusSliceItem[]
+  /** Formatted multi-resolution frustum text ready for model consumption. */
+  readonly text: string
+  /** Total estimated token count of `text`. */
+  readonly estimatedTokens: number
+  /** Whether additional candidate neighborhood nodes were omitted to stay within `budgetTokens`. */
+  readonly truncated: boolean
 }
 
 /** Caller-supplied search request before provider defaults and caps are applied. */
@@ -279,7 +419,7 @@ export interface CanvasSearchSpec {
 export interface CanvasSearchHit {
   /** Matched node identifier. */
   readonly id: CanvasNodeId
-  /**Matched node structural kind. */
+  /** Matched node structural kind. */
   readonly kind: CanvasNodeKind
   /** Relevance score (`> 0`, sorted descending). */
   readonly score: number
@@ -454,11 +594,11 @@ export interface CanvasViewEntry {
   readonly level: CanvasUnfoldLevel
   /** Estimated token footprint currently occupied by this entry in model context. */
   readonly tokens: number
-  /** Whether this node is pinned (exempt from automatic budget eviction). */
+  /** Whether this node is pinned (exempt from automatic Epoch coarsening). */
   readonly pinned: boolean
   /** Monotonic logical step counter when this node was most recently touched or focused. */
   readonly lastAccessStep: number
-  /** Concise reason recorded when unfolding or demoting this node. */
+  /** Concise reason recorded when unfolding, focusing, or demoting this node. */
   readonly reason: string
   /** Optional source span covering this entry when backed by a workspace file. */
   readonly span?: CanvasSourceSpan | undefined
@@ -466,16 +606,15 @@ export interface CanvasViewEntry {
   readonly surfaceSeq?: SessionSeq | undefined
   /**
    * Model tool-call identifier whose `tool/result` carries this entry's rendered payload.
-   * Recorded while the tool is still executing (before its `tool/result` is committed), then
-   * resolved against the live surface by `toolCallId` whenever the payload must be compacted;
-   * surface replacements keep the same `toolCallId`, so the identifier keeps tracking the payload.
+   * Recorded while the tool is executing, then resolved against the live surface by `toolCallId`
+   * whenever an Epoch compaction sweep coarsens cold payloads.
    */
   readonly callId?: string | undefined
 }
 
-/** Durable investigation note persisted on the session log and projected into {@link CanvasViewState}. */
+/** Durable investigation note persisted as a `plugin:canvas/note` record and projected into {@link CanvasViewState}. */
 export interface CanvasNoteEntry {
-  /** Session sequence number of the `canvas/note` event. */
+  /** Session sequence number of the `plugin:canvas/note` record. */
   readonly seq: SessionSeq
   /** Target node identifier, or omitted for a session-wide architectural note. */
   readonly node?: CanvasNodeId | undefined
@@ -483,39 +622,45 @@ export interface CanvasNoteEntry {
   readonly text: string
   /** Whether the note was authored by the agent or a human collaborator. */
   readonly author: 'agent' | 'user'
+  /** Optional `subtreeHash` of `node` captured when the note was anchored, enabling drift detection. */
+  readonly contentHash?: string | undefined
 }
 
-/** Causal action label attached to each `canvas/snapshot` log event. */
+/** Causal action label attached to each `plugin:canvas/snapshot` record. */
 export type CanvasViewAction =
   | 'init'
+  | 'focus'
   | 'unfold'
   | 'fold'
   | 'pin'
   | 'unpin'
   | 'evict'
+  | 'epoch'
   | 'note'
   | 'reindex'
 
 /**
  * Complete JSON-serializable Session projection state for the multi-resolution code canvas.
- * Satisfies the whole-value event rule: every `canvas/snapshot` event carries the full post-change state.
+ * Satisfies the whole-value record rule: every `plugin:canvas/snapshot` record carries the full post-change state.
  */
 export interface CanvasViewState {
   /** Workspace index version observed when this snapshot was produced. */
   readonly indexVersion: number
-  /** Configured token budget for the expanded working set (excluding the static L0/L1 system map). */
+  /** Configured soft Epoch token watermark or working-set reference budget. */
   readonly budgetTokens: number
-  /** Total estimated tokens currently occupied by `entries`. */
+  /** Total estimated tokens currently tracked in `entries`. */
   readonly usedTokens: number
-  /** Active expanded entries keyed by `CanvasNodeId` string. */
+  /** Active tracked entries keyed by `CanvasNodeId` string. */
   readonly entries: Readonly<Record<string, CanvasViewEntry>>
   /** Most recently focused node identifiers (most recent first, capped). */
   readonly focus: readonly CanvasNodeId[]
-  /** Durable investigation notes preserved across folds and evictions. */
+  /** Durable investigation notes preserved across folds and Epoch compactions. */
   readonly notes: readonly CanvasNoteEntry[]
+  /** Normalized Personalized PageRank attention scores (`nodeId -> [0, 1]`) for active nodes and blocks. */
+  readonly attention?: Readonly<Record<string, number>> | undefined
 }
 
-/** Log-only `canvas/snapshot` payload carrying the complete post-change {@link CanvasViewState}. */
+/** Payload of a `plugin:canvas/snapshot` record carrying the complete post-change {@link CanvasViewState}. */
 export interface CanvasSnapshotEvent {
   /** Action that produced this snapshot. */
   readonly action: CanvasViewAction
@@ -525,7 +670,7 @@ export interface CanvasSnapshotEvent {
   readonly state: CanvasViewState
 }
 
-/** Log-only `canvas/note` payload recording one durable investigation note. */
+/** Payload of a `plugin:canvas/note` record storing one hash-anchored durable investigation note. */
 export interface CanvasNoteEvent {
   /** Target node identifier, or omitted for a session-wide note. */
   readonly node?: CanvasNodeId
@@ -533,19 +678,21 @@ export interface CanvasNoteEvent {
   readonly text: string
   /** Whether the note was authored by the agent or a human collaborator. */
   readonly author: 'agent' | 'user'
+  /** Optional `subtreeHash` of `node` captured when the note was anchored. */
+  readonly contentHash?: string
 }
 
-/** One entry demoted or folded by automatic pre-step budget scheduling. */
+/** One entry coarsened or folded during an Epoch compaction pass or explicit fold. */
 export interface CanvasEvictionEntry {
-  /** Demoted node identifier. */
+  /** Coarsened node identifier or synthetic tool-output key. */
   readonly node: CanvasNodeId
-  /** Detail level before demotion. */
+  /** Detail level before coarsening. */
   readonly fromLevel: CanvasUnfoldLevel
-  /** Detail level after demotion (`'map'` means fully removed from the expanded working set). */
+  /** Detail level after coarsening (`'map'` means coarsened to a minimal stub). */
   readonly toLevel: CanvasUnfoldLevel | 'map'
-  /** Estimated tokens reclaimed from the working set. */
+  /** Estimated tokens reclaimed from model context. */
   readonly freedTokens: number
-  /** Human-readable scheduling rationale (LRU step and graph distance). */
+  /** Human-readable scheduling rationale (PPR attention score and LRU step). */
   readonly reason: string
 }
 
@@ -555,23 +702,27 @@ export interface CanvasFoldResult {
   readonly state: CanvasViewState
   /** Surface `tool/result` sequence numbers replaced with compact placeholders. */
   readonly replacedSeqs: readonly SessionSeq[]
-  /** Estimated working-set tokens reclaimed by folding. */
+  /** Estimated tokens reclaimed by folding. */
   readonly reclaimedTokens: number
 }
 
-/** Outcome of running pre-step soft budget scheduling via `ctx.canvasContext.enforceBudget`. */
+/** Outcome of running an Epoch multi-resolution compaction sweep. */
 export interface CanvasEvictionResult {
   /** Updated whole-value canvas view state. */
   readonly state: CanvasViewState
-  /** Entries demoted or removed to restore the working-set budget. */
+  /** Entries coarsened or pruned in this Epoch sweep. */
   readonly evicted: readonly CanvasEvictionEntry[]
-  /** Compact notice summarizing the demotions when at least one entry was evicted. */
+  /** Number of non-code oversized shell/search `tool/result` nodes coarsened in the same sweep. */
+  readonly prunedToolResults?: number
+  /** Total estimated tokens reclaimed across code and tool-output coarsening. */
+  readonly reclaimedTokens?: number
+  /** Compact notice summarizing the Epoch coarsening when at least one entry changed. */
   readonly notice?: string
 }
 
-/** One chronological canvas event extracted from a Session log for replay and benchmark analysis. */
+/** One chronological canvas record extracted from a Session log for replay and benchmark analysis. */
 export interface CanvasTrajectoryStep {
-  /** Session sequence number of the source event. */
+  /** Session sequence number of the source record. */
   readonly seq: SessionSeq
   /** Logical canvas action recorded at this step. */
   readonly action: CanvasViewAction
@@ -583,27 +734,27 @@ export interface CanvasTrajectoryStep {
   readonly budgetTokens: number
   /** Number of open working-set entries immediately after this step. */
   readonly openEntries: number
-  /** Note text recorded on `canvas/note` steps. */
+  /** Note text recorded on `plugin:canvas/note` steps. */
   readonly noteText?: string
 }
 
-/** Lossless navigation and context-efficiency trajectory extracted from a Session's canvas events. */
+/** Lossless navigation and context-efficiency trajectory extracted from a Session's canvas records. */
 export interface CanvasTrajectory {
   /** Owning Session identifier. */
   readonly sessionId: string
   /** Latest workspace index version observed in the trajectory. */
   readonly indexVersion: number
-  /** Total number of `canvas/snapshot` and `canvas/note` steps. */
+  /** Total number of `plugin:canvas/snapshot` and `plugin:canvas/note` steps. */
   readonly totalSteps: number
-  /** Count of `unfold` transitions. */
+  /** Count of `unfold` and `focus` transitions. */
   readonly unfoldCount: number
   /** Count of `fold` transitions. */
   readonly foldCount: number
-  /** Count of automatic `evict` transitions. */
+  /** Count of automatic `evict` and `epoch` transitions. */
   readonly evictCount: number
   /** Count of `pin` and `unpin` transitions. */
   readonly pinCount: number
-  /** Count of `canvas/note` events. */
+  /** Count of `plugin:canvas/note` records. */
   readonly noteCount: number
   /** Maximum working-set token usage reached across the trajectory. */
   readonly peakUsedTokens: number
@@ -613,7 +764,7 @@ export interface CanvasTrajectory {
   readonly budgetTokens: number
   /** Workspace-relative file paths edited during the task (caller-supplied or inferred). */
   readonly editedFiles: readonly string[]
-  /** Subset of `editedFiles` that were unfolded at `source` resolution prior to or during the session. */
+  /** Subset of `editedFiles` that were inspected at `source` resolution prior to or during the session. */
   readonly editedFilesHitInView: readonly string[]
   /** Ratio `editedFilesHitInView.length / editedFiles.length`, or `1` when `editedFiles` is empty. */
   readonly contextHitRate: number
@@ -622,17 +773,11 @@ export interface CanvasTrajectory {
 }
 
 declare module '@deepseek-ai/dsh-session/types' {
-  interface SessionEventMap {
-    /**
-     * Complete post-change multi-resolution code canvas view snapshot.
-     * Log-only and written with `ignorable: true` so readers without the canvas context plugin skip it safely.
-     */
-    'canvas/snapshot': CanvasSnapshotEvent
-    /**
-     * Durable investigation note attached to a canvas node or the session.
-     * Log-only and written with `ignorable: true`.
-     */
-    'canvas/note': CanvasNoteEvent
+  interface PluginRecordMap {
+    /** Complete post-change multi-resolution code canvas view snapshot. */
+    'plugin:canvas/snapshot': CanvasSnapshotEvent
+    /** Hash-anchored durable investigation note attached to a canvas node or the session. */
+    'plugin:canvas/note': CanvasNoteEvent
   }
 }
 

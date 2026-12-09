@@ -1,19 +1,19 @@
 /**
- * Automated M4 A-E ablation benchmark orchestrator for `dsh-canvas`.
+ * Automated A–E ablation benchmark orchestrator for Multi-Resolution Code Canvas v2.
  *
- * Variants (aligned with docx/Plan.md M4):
+ * Variants:
  *   A  Native baseline (no canvas, compaction-basic disabled)
  *   B  Native + auto-compact (default dsh headless)
- *   C  Native + auto-compact + todo-first task suffix
- *   D  Full Canvas (canvas-bundle + bundled canvas-navigation skill)
- *   E  Canvas tight-budget (2000 tok) eviction vs KV-cache trade-off
+ *   C  Native + auto-compact + todo-guided task suffix
+ *   D  Full Canvas v2 (PPR soft attention + 1-step `canvas_focus` + `canvas_note` + Epoch compaction)
+ *   E  Irreversible Canvas (`maxFocusLevel: 'symbol'` + `rewriteThresholdTokens: 1` without L4 source zoom-in)
  *
  * Usage:
- *   node ./node_modules/tsx/dist/cli.mjs docx/canvas-bench/run-ablation.ts --variants D --tag-prefix m4-v2
+ *   node ./node_modules/tsx/dist/cli.mjs docx/canvas-bench/run-ablation.ts --variants D,E --tag-prefix v2-ablation
  */
 
 import { execFileSync } from 'node:child_process'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 interface VariantSpec {
@@ -53,13 +53,13 @@ const VARIANTS: Record<string, VariantSpec> = {
   },
   D: {
     id: 'D',
-    description: 'Full Canvas (12K budget + canvas-navigation skill + windowed-read L4)',
+    description: 'Full Canvas v2 (PPR attention + canvas_focus + canvas_note + 80K Epoch compaction)',
     extraPatches: [join(BENCH_DIR, 'magpie-dsflash.patch.yml')],
     canvasPatch: true,
   },
   E: {
     id: 'E',
-    description: 'Canvas tight-budget (2K hysteresis eviction stress)',
+    description: 'Irreversible Canvas (maxFocusLevel: symbol, no L4 source zoom-in)',
     extraPatches: [
       join(BENCH_DIR, 'magpie-dsflash.patch.yml'),
       join(REPO, 'packages', 'experimental', 'canvas-bundle', 'cordis.patch.yml'),
@@ -71,32 +71,33 @@ const VARIANTS: Record<string, VariantSpec> = {
 
 const args = process.argv.slice(2)
 let variantList = ['A', 'B', 'C', 'D', 'E']
-let tagPrefix = 'ablation'
+let tagPrefix = 'ablation-v2'
 let benchDir = 'D:\\tmp\\bench-indexer'
 let taskPath = join(BENCH_DIR, 'task-m4-ab.txt')
 
 for (let i = 0; i < args.length; i += 1) {
-  if (args[i] === '--variants' && args[i + 1]) {
+  if (args[i] === '--variants' && args[i + 1] !== undefined) {
     variantList = args[i + 1]!.split(',').map(v => v.trim().toUpperCase()).filter(Boolean)
     i += 1
-  } else if (args[i] === '--tag-prefix' && args[i + 1]) {
+  } else if (args[i] === '--tag-prefix' && args[i + 1] !== undefined) {
     tagPrefix = args[i + 1]!
     i += 1
-  } else if (args[i] === '--bench' && args[i + 1]) {
+  } else if (args[i] === '--bench' && args[i + 1] !== undefined) {
     benchDir = args[i + 1]!
     i += 1
-  } else if (args[i] === '--task' && args[i + 1]) {
+  } else if (args[i] === '--task' && args[i + 1] !== undefined) {
     taskPath = args[i + 1]!
     i += 1
   }
 }
 
+mkdirSync(RUNS_DIR, { recursive: true })
 const baseTask = readFileSync(taskPath, 'utf8')
 const producedNdjson: string[] = []
 
 for (const id of variantList) {
   const spec = VARIANTS[id]
-  if (!spec) {
+  if (spec === undefined) {
     console.error(`Unknown variant: ${id}. Valid: ${Object.keys(VARIANTS).join(', ')}`)
     process.exit(1)
   }
@@ -129,14 +130,14 @@ for (const id of variantList) {
   const elapsedSec = ((Date.now() - start) / 1000).toFixed(1)
   const diffText = execFileSync('git', ['-C', benchDir, 'diff'], { encoding: 'utf8' })
   writeFileSync(diffFile, diffText, 'utf8')
-  console.log(`Variant ${spec.id} finished in ${elapsedSec}s (diff=${diffText.length} bytes)`)
+  console.log(`Variant ${spec.id} finished in ${elapsedSec}s (diff=${String(diffText.length)} bytes)`)
   producedNdjson.push(outFile)
 }
 
 execFileSync('git', ['-C', benchDir, 'reset', '--hard', 'HEAD'], { stdio: 'ignore' })
 execFileSync('git', ['-C', benchDir, 'clean', '-fd'], { stdio: 'ignore' })
 
-console.log('\n=== Exporting SFT/RL Trajectory Dataset ===')
+console.log('\n=== Exporting Full Message + Canvas Frustum Trajectory Dataset ===')
 execFileSync(
   process.execPath,
   [

@@ -408,13 +408,13 @@ const TOOL_PACKAGES: ToolPackage[] = [
     dir: 'tool-canvas',
     source: 'packages/experimental/tool-canvas/src/tools.ts',
     requires: ['ctx.workingDirectory', 'ctx.tools', 'ctx.canvas', 'ctx.systemPrompt'],
-    writes: ['tool/call', 'tool/result'],
+    writes: ['tool/call', 'plugin:canvas/snapshot', 'plugin:canvas/note', 'tool/result'],
     async mount(ctx) {
       await ctx.plugin(CanvasIndexerService, { storeDir: ':memory:' })
       await ctx.plugin(ToolCanvas)
     },
     note:
-      'Three read-only multi-resolution navigation tools over `ctx.canvas`: `canvas_search` locates nodes without dumping full files, `canvas_unfold` inspects block boundaries, module skeletons, symbol control-flow outlines, or numbered disk source lines, and `canvas_trace` follows multi-hop call, import, inheritance, and shared-resource hyperedges.',
+      'Two multi-resolution code canvas tools over `ctx.canvas` and optional `ctx.canvasContext`: `canvas_focus` assembles a query-conditioned L4-to-L1 working slice in one step via Personalized PageRank, and `canvas_note` records hash-anchored architectural invariants or pins critical nodes against Epoch compaction.',
   },
   {
     pkg: '@deepseek-ai/dsh-tool-bash-persistent',

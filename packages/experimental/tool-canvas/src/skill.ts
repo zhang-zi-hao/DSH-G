@@ -19,15 +19,19 @@ const RESOURCE_BASE = {
 const INVOCATION = { modelInvocable: true, userInvocable: true } as const
 const DESCRIPTION =
   'Multi-resolution code canvas navigation workflow for large-codebase comprehension and cross-file edits. '
-  + 'Use when exploring multiple files, auditing architecture, or editing indexed source files with canvas_* tools active.'
+  + 'Use when exploring multiple files, auditing architecture, or editing indexed source files with canvas_focus and canvas_note active.'
 
-const CANDIDATE: SkillCandidate = {
-  name: 'canvas-navigation',
+const BASE_SKILL_META = {
+  name: PROVIDER_NAME,
   description: DESCRIPTION,
   invocation: INVOCATION,
   provider: PROVIDER_NAME,
   source: 'bundled',
   resourceBase: RESOURCE_BASE,
+} as const
+
+const CANDIDATE: SkillCandidate = {
+  ...BASE_SKILL_META,
   rank: BUNDLED_SKILL_RANK,
   locator: SKILL_BODY_URL,
 }
@@ -35,16 +39,9 @@ const CANDIDATE: SkillCandidate = {
 const provider: SkillProvider = {
   name: PROVIDER_NAME,
   list: () => Promise.resolve([CANDIDATE]),
-  async get(_candidate): Promise<SkillDefinition> {
-    return {
-      name: CANDIDATE.name,
-      description: CANDIDATE.description,
-      invocation: CANDIDATE.invocation,
-      provider: CANDIDATE.provider,
-      source: CANDIDATE.source,
-      resourceBase: RESOURCE_BASE,
-      content: await readFile(SKILL_BODY_URL, 'utf8'),
-    }
+  async get(): Promise<SkillDefinition> {
+    const content = await readFile(SKILL_BODY_URL, 'utf8')
+    return { ...BASE_SKILL_META, content }
   },
 }
 
