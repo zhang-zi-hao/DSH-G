@@ -397,6 +397,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Installed-wheel native command tests failed with exit code $LASTEXITCODE" }
 
       - name: Preflight installed-wheel real API test (POSIX)
+        id: real-api-preflight-posix
         if: >-
           inputs.ci
           && runner.os != 'Windows'
@@ -408,11 +409,14 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "${DEEPSEEK_API_KEY:-}" ]; then
-            echo "::error::DEEPSEEK_API_KEY_EXTERNAL is empty; the installed-wheel real API test cannot self-skip."
-            exit 1
+            echo "::notice::DEEPSEEK_API_KEY_EXTERNAL is not configured; skipping installed-wheel real API test."
+            echo "has_key=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_key=true" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Preflight installed-wheel real API test (Windows)
+        id: real-api-preflight-windows
         if: >-
           inputs.ci
           && runner.os == 'Windows'
@@ -424,13 +428,17 @@ jobs:
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY_EXTERNAL }}
         run: |
           if ([string]::IsNullOrWhiteSpace($env:DEEPSEEK_API_KEY)) {
-            throw 'DEEPSEEK_API_KEY_EXTERNAL is empty; the installed-wheel real API test cannot self-skip.'
+            Write-Host '::notice::DEEPSEEK_API_KEY_EXTERNAL is not configured; skipping installed-wheel real API test.'
+            Add-Content -Path $env:GITHUB_OUTPUT -Value 'has_key=false'
+          } else {
+            Add-Content -Path $env:GITHUB_OUTPUT -Value 'has_key=true'
           }
 
       - name: Run installed-wheel real API black-box test (POSIX)
         if: >-
           inputs.ci
           && runner.os != 'Windows'
+          && steps.real-api-preflight-posix.outputs.has_key == 'true'
           && (github.event_name != 'pull_request'
               || !(github.event.pull_request.head.repo.fork
                    || github.event.pull_request.user.login == 'dependabot[bot]'))
@@ -451,6 +459,7 @@ jobs:
         if: >-
           inputs.ci
           && runner.os == 'Windows'
+          && steps.real-api-preflight-windows.outputs.has_key == 'true'
           && (github.event_name != 'pull_request'
               || !(github.event.pull_request.head.repo.fork
                    || github.event.pull_request.user.login == 'dependabot[bot]'))

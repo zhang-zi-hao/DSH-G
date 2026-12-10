@@ -93,8 +93,32 @@ def main() -> None:
         subprocess.run(command, cwd=ROOT, env=None if environment is None else {**os.environ, **environment}, check=True)
     if not expected.is_file():
         raise RuntimeError(f"build did not produce expected wheel: {expected}")
+    recompress_wheel(expected)
     verify_wheel(expected, args.package, wheel_version, None if args.platform is None else PLATFORMS[args.platform])
     print(expected)
+
+
+def recompress_wheel(wheel: Path) -> None:
+    """Recompress a built wheel with maximum deflate compression while preserving entry metadata."""
+    temporary = wheel.with_suffix(".whl.recompress.tmp")
+    try:
+        with (
+            zipfile.ZipFile(wheel, "r") as source,
+            zipfile.ZipFile(temporary, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as target,
+        ):
+            for info in source.infolist():
+                data = source.read(info.filename)
+                rebuilt = zipfile.ZipInfo(filename=info.filename, date_time=info.date_time)
+                rebuilt.compress_type = zipfile.ZIP_DEFLATED
+                rebuilt.create_system = info.create_system
+                rebuilt.external_attr = info.external_attr
+                rebuilt.flag_bits = info.flag_bits
+                target.writestr(rebuilt, data, compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
+        if temporary.stat().st_size < wheel.stat().st_size:
+            os.replace(temporary, wheel)
+    finally:
+        if temporary.exists():
+            temporary.unlink()
 
 
 def repository_version(root: Path = ROOT) -> str:

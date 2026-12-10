@@ -197,3 +197,23 @@ def test_wheel_verification_rejects_oversized_artifacts(tmp_path: Path) -> None:
         output.truncate(100_000_001)
     with pytest.raises(RuntimeError, match="PyPI single-file limit"):
         build_python_release.verify_wheel(wheel, "runtime", "1.2.3", ("win_amd64", "runtime.exe"))
+
+
+def test_recompress_wheel_shrinks_archive_and_preserves_permissions(tmp_path: Path) -> None:
+    import zipfile
+
+    wheel = tmp_path / "sample.whl"
+    payload = (b"deepseek-harness-runtime-binary-segment-0123456789" * 2000) + bytes(range(256)) * 500
+    with zipfile.ZipFile(wheel, "w", compression=zipfile.ZIP_STORED) as archive:
+        info = zipfile.ZipInfo("bin/dsh", date_time=(2026, 1, 1, 0, 0, 0))
+        info.external_attr = 0o100755 << 16
+        archive.writestr(info, payload)
+    before = wheel.stat().st_size
+
+    build_python_release.recompress_wheel(wheel)
+
+    assert wheel.stat().st_size < before
+    with zipfile.ZipFile(wheel, "r") as archive:
+        entry = archive.getinfo("bin/dsh")
+        assert entry.external_attr == 0o100755 << 16
+        assert archive.read("bin/dsh") == payload
